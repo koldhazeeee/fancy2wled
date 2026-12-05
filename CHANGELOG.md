@@ -4,7 +4,9 @@ What changed in each release, written for someone deciding whether to update. Up
 default). Anything you may want to check after updating is marked **After updating**. The full list of commits is on the
 repository's releases page.
 
-## Unreleased
+## 0.5.4 - 2026-12-05
+
+Where a newer Sync Box looks on the screen, measured, and lights that follow it:
 
 * New: **Box zones** (setup page, Status, next to *Mirror the picture left/right*; `box.layout` = `first` or `newer`). Measured with a laptop feeding known
   pictures into a newer Sync Box: it looks at four windows along each edge, and its corner zones belong to the sides, where the first box has six windows
