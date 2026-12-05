@@ -14,7 +14,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from reference import adaptive, cuts, finish, flash, govee, layout, levels, linear, motion, protocol, single, speed, tone  # noqa: E402
+from reference import adaptive, cuts, finish, flash, govee, layout, levels, linear, motion, predict, protocol, single, speed, tone  # noqa: E402
 
 
 def ent(entries):
@@ -40,6 +40,19 @@ def main():
     for b in bad:
         assert protocol.decode_frame(b) is None
         lines.append("DECODE %s -" % (b.hex() or "00"))
+    # the newer box: the key's last byte is sent with its lowest bit flipped, the true one is header byte 7 (own generator, so the
+    # vectors above stay as they were)
+    rnd2 = random.Random(20261205)
+    for i in range(16):
+        zones = [tuple(rnd2.randrange(256) for _ in range(3)) for _ in range(24)]
+        key = bytes(rnd2.randrange(256) for _ in range(3 + i % 8))
+        frame = protocol.encode_frame(zones, key, flip=1)
+        assert frame[7] != frame[8 + len(key) - 1] and protocol.decode_frame(frame) == zones
+        lines.append("DECODE %s %s" % (frame.hex(), "".join("%02x%02x%02x" % z for z in zones)))
+    stale = bytearray(protocol.encode_frame([(1, 2, 3)] * 24, bytes([9, 8, 7]), flip=1))
+    stale[7] ^= 1                                              # byte 7 no longer the true last key byte: the marker check fails
+    assert protocol.decode_frame(bytes(stale)) is None
+    lines.append("DECODE %s -" % bytes(stale).hex())
 
     # --- classifying datagrams (understood / new payload layout / unreadable) -----------
     def fix_checksum(d):
@@ -83,6 +96,12 @@ def main():
     d = ok_frames[1]
     samples += [b"\x56" + d[1:], d[:3] + bytes([d[3] + 1]) + d[4:], d[:-1], d + b"\x00", d[:5], b"", bytes(90), bytes(rnd.randrange(256) for _ in range(90)),
                 b"\x55\xaa\x5a" + bytes([255 - 5 + 1]) + bytes(300), d[:2]]
+    for q in (3, 4, 10):                                             # the newer box (key's last byte flipped, true one in byte 7): readable
+        zones = [tuple(rnd2.randrange(256) for _ in range(3)) for _ in range(24)]
+        nb = protocol.encode_frame(zones, bytes(rnd2.randrange(256) for _ in range(q)), flip=1)
+        samples.append(nb)
+        if q == 3:                                                   # with byte 7 overwritten by the sent copy (what 0.5.2 used): marker 06 04 07
+            samples.append(fix_checksum(nb[:7] + nb[10:11] + nb[8:]))
     for d in samples:
         lines.append(classify_line(d))
 
@@ -474,6 +493,83 @@ def main():
         finish_case("noisy-dark-" + label, noisy_dark, dead, cut, dith)
         finish_case("noisy-mid-" + label, noisy_mid, dead, cut, dith)
         finish_case("mixed-" + label, mixed, dead, cut, dith)
+
+    # --- Predict between packets and the quiet Reaction boost (own generator: the vectors above stay as they were) -------------------------------------------
+    prnd = random.Random(20261206)
+    for y, yp, f in [(10, 9, 1.5), (9, 10, 1.5), (10, 10, 0.9), (10, 8, 1.5), (8, 10, 1.5), (0, 1, 3.0), (255, 254, 3.0), (200, 100, 1.0), (100, 200, 1.0), (3, 0, 0.6)]:
+        lines.append("LEADQ %d %d %.4f %.4f" % (y, yp, f, predict.lead_apply_quiet(float(y), float(yp), f)))
+
+    def predict_case(name, packets, speed_pct, boost, queries):
+        """packets: [(ms, steps, 72 ints)]; queries: [ms]"""
+        pr = predict.Predict()
+        for ms, st, z in packets:
+            pr.push(ms, z, speed_pct, st)
+        out = ["PREDICT %d %d %d %.4f %.4f %s" % (len(packets), len(queries), speed_pct, boost, pr.frame_ms, name)]
+        for ms, st, z in packets:
+            out.append("%d %d %s" % (ms, st, "".join("%02x" % v for v in z)))
+        for q in queries:
+            v, settled = pr.at(q, boost)
+            out.append("%d %d %s" % (q, 1 if settled else 0, " ".join("%.4f" % x for x in v)))
+        lines.append(" ".join(out))
+
+    def batched(n, frame_ms, beacon_ms, picture, start=1000):
+        """The newer box: one frame every frame_ms, handed over in batches at each beacon, about 1 ms apart."""
+        pk, last = [], None
+        for i in range(n):
+            made = start + i * frame_ms
+            t = int((made // beacon_ms + 1) * beacon_ms)
+            if last is not None and t <= last:
+                t = last + 1
+            st = 0 if last is None else speed.steps_for_gap(t - last)
+            pk.append((t, st, picture(i)))
+            last = t
+        return pk
+
+    def pan(i):            # a slow movement with whole-level rounding and a little noise
+        return [max(0, min(255, int(round(60 + 2.5 * i * (1 + (c % 5) / 4.0) + prnd.uniform(-1, 1))))) for c in range(72)]
+
+    def cut(i):            # still, a cut to a new picture, still again
+        return [(30 if i < 12 else 210) + (c % 7) for c in range(72)]
+
+    def dark(i):           # near black: rounding only
+        return [prnd.choice((0, 1, 2)) for _ in range(72)]
+
+    def smoothed(speed_pct, picture_of):
+        """What a box at speed_pct sends for a picture: every frame moves s of the way, rounded."""
+        state = {}
+
+        def f(i):
+            g = picture_of(i)
+            y = state.get("y", list(map(float, g)))
+            y = [v + speed_pct / 100.0 * (gv - v) for v, gv in zip(y, g)]
+            y = [float(int(v + 0.5)) for v in y]
+            state["y"] = y
+            return [int(v) for v in y]
+        return f
+
+    pk = batched(60, 38, 102.4, smoothed(50, lambda i: [min(255, 40 + 2 * i + (c % 9) * 5) for c in range(72)]))
+    last = pk[-1][0]
+    predict_case("newbox-pan-b06", pk, 50, 0.6, [last - 1, last, last + 10, last + 38, last + 76, last + 152, last + 300])
+    predict_case("newbox-pan-b0", pk, 50, 0.0, [last, last + 20, last + 60, last + 100])
+    predict_case("newbox-pan-b1", pk, 50, 1.0, [last, last + 50])
+    predict_case("newbox-pan-s100", pk, 100, 0.6, [last, last + 50, last + 200])
+    pk = batched(40, 38, 102.4, smoothed(45, cut))
+    last = pk[-1][0]
+    predict_case("newbox-cut", pk, 50, 0.6, [last, last + 19, last + 57, last + 120])
+    pk = batched(30, 38, 102.4, pan)
+    predict_case("newbox-rough-pan", pk, 40, 0.6, [pk[-1][0] + d for d in (0, 13, 41, 77, 160)])
+    pk = batched(30, 38, 102.4, dark)
+    predict_case("newbox-dark", pk, 50, 0.6, [pk[-1][0] + d for d in (0, 30, 90)])
+    oldpk, t = [], 5000                                            # the first box: about every 73 ms, one lost packet, then a pause
+    for i in range(30):
+        oldpk.append((t, 0 if not oldpk else speed.steps_for_gap(t - oldpk[-1][0]), pan(i)))
+        t += 73 + prnd.randrange(-6, 7) + (75 if i == 20 else 0)
+    t += 900
+    oldpk.append((t, speed.steps_for_gap(t - oldpk[-1][0]), pan(31)))
+    predict_case("oldbox-pause", oldpk, 40, 0.6, [t, t + 40, t + 400])
+    predict_case("oldbox-lost", oldpk[:23], 40, 0.6, [oldpk[22][0] + d for d in (0, 40, 120)])
+    predict_case("oldbox", oldpk[:20], 40, 0.6, [oldpk[19][0] + d for d in (0, 36, 73, 146, 500)])
+    predict_case("empty", [], 50, 0.6, [0, 100])
 
     out = os.path.join(HERE, "..", "test", "golden.txt")
     os.makedirs(os.path.dirname(out), exist_ok=True)

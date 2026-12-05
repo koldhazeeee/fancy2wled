@@ -193,6 +193,7 @@ static void loadFromFlash() {
   s.dither = gB("kDith", false);
   s.adaptive = gI("kAdp", 0);
   s.snapCuts = gB("kSnap", false);
+  s.predict = gB("kPred", false);
   s.fadeMs = gI("kFade", 0);
   s.flashLimit = gI("kFlash", 0);
   if (s.flashLimit < 0 || s.flashLimit > 100) s.flashLimit = 0;
@@ -224,6 +225,7 @@ static void loadFromFlash() {
   s.fps = gI("fps", 30);
   if (s.fps < 20 || s.fps > 60) s.fps = 30;
   s.boxHost = gS("boxHost", "");
+  s.boxMirror = gB("boxMir", false);
   s.ssid = gS("ssid", "");
   s.pass = gS("pass", "");
   gSaved = s;
@@ -260,6 +262,7 @@ static void prefsWrite(const Settings& s) {
   prefs.putInt("kMot", s.motion);
   prefs.putInt("kAdp", s.adaptive);
   prefs.putBool("kSnap", s.snapCuts);
+  prefs.putBool("kPred", s.predict);
   prefs.putInt("kFade", s.fadeMs);
   prefs.putInt("kFlash", s.flashLimit);
   prefs.putFloat("kDead", s.deadband);
@@ -287,6 +290,7 @@ static void prefsWrite(const Settings& s) {
   prefs.putInt("kOut", s.smoothOut);
   prefs.putInt("fps", s.fps);
   prefs.putString("boxHost", s.boxHost);
+  prefs.putBool("boxMir", s.boxMirror);
   prefs.putString("ssid", s.ssid);
   prefs.putString("pass", s.pass);
 }
@@ -433,6 +437,7 @@ void settingsToJson(JsonDocument& d) {
   k["motion"] = s.motion;
   k["adaptive"] = s.adaptive;
   k["snapCuts"] = s.snapCuts;
+  k["predict"] = s.predict;
   k["fadeMs"] = s.fadeMs;
   k["flashLimit"] = s.flashLimit;
   k["deadband"] = s.deadband;
@@ -445,6 +450,7 @@ void settingsToJson(JsonDocument& d) {
   k["smoothOut"] = s.smoothOut;
   k["fps"] = s.fps;
   d["box"]["host"] = s.boxHost;
+  d["box"]["mirror"] = s.boxMirror;
   d["relay"]["enabled"] = s.enabled;
   d["relay"]["tvOff"]["mode"] = s.tvMode == 0 ? "nothing" : (s.tvMode == 1 ? "handback" : "off");
   d["relay"]["tvOff"]["seconds"] = s.tvSecs;
@@ -626,6 +632,7 @@ static String applyRequest(Settings& n, JsonVariantConst d, bool persist, bool i
   if (!k["motion"].isNull()) n.motion = (int)clampf(k["motion"].as<float>(), 0.f, 100.f);
   if (!k["adaptive"].isNull()) n.adaptive = (int)clampf(k["adaptive"].as<float>(), 0.f, 100.f);
   if (!k["snapCuts"].isNull()) n.snapCuts = k["snapCuts"].as<bool>();
+  if (!k["predict"].isNull()) n.predict = k["predict"].as<bool>();
   if (!k["fadeMs"].isNull()) n.fadeMs = (int)clampf(k["fadeMs"].as<float>(), 0.f, 2000.f);
   if (!k["flashLimit"].isNull()) n.flashLimit = (int)clampf(k["flashLimit"].as<float>(), 0.f, 100.f);
   if (!k["deadband"].isNull()) n.deadband = clampf(k["deadband"].as<float>(), 0.f, 8.f);
@@ -650,6 +657,7 @@ static String applyRequest(Settings& n, JsonVariantConst d, bool persist, bool i
       return "The Sync Box address must be an IP address like 192.168.1.10 (or empty to accept any box)";
     n.boxHost = h;
   }
+  if (!b["mirror"].isNull()) n.boxMirror = b["mirror"].as<bool>();   // the box's picture comes mirrored left to right
   if (!d["relay"]["enabled"].isNull()) n.enabled = d["relay"]["enabled"].as<bool>();
   JsonVariantConst tv = d["relay"]["tvOff"];
   if (!tv["mode"].isNull()) {

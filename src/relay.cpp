@@ -60,6 +60,7 @@ static bool gCutPending = false;               // a cut to snap to: the next out
 static FlashLimit gFlash;                      // Limit flashes: what was shown last, per zone (relay task only)
 static uint32_t gFlashUs = 0;
 static Motion gMotion;                         // the latest pictures with their place on a steady clock, for motion smoothing (under Lock)
+static Predict gPredict;                       // Predict between packets: the newest packets and the targets they imply (under Lock; fed with every packet)
 
 // ---- what arrives on the Sync Box port, for telling "the box is silent" from "the box changed what it sends"
 static struct {
@@ -899,9 +900,9 @@ static bool pollBox() {
   bool got = false;
   float boost;
   int motionPct, boxSpeed;
-  bool snap;
+  bool snap, mirror;
   int levels;
-  { Lock l; boost = gSet.kBoost; motionPct = gSet.motion; boxSpeed = gSet.boxSpeed; snap = gSet.snapCuts; levels = gSet.levels; }
+  { Lock l; boost = gSet.kBoost; motionPct = gSet.motion; boxSpeed = gSet.boxSpeed; snap = gSet.snapCuts; levels = gSet.levels; mirror = gSet.boxMirror; }
   uint8_t buf[300];                                       // longer than any frame seen (86-93 bytes) so a bigger one is not cut short
   for (int guard = 0; guard < 16; guard++) {
     sockaddr_in sa;
@@ -919,6 +920,7 @@ static bool pollBox() {
     FrameInfo fi;
     const FrameClass cls = classifyFrame(buf, (size_t)r, z, &fi);
     if (cls != kFrameOk) { noteOddFrame(buf, r, cls, fi); continue; }
+    if (mirror) mirrorZones(z);                                    // a box that sends its picture mirrored: everything below sees it the right way round
     {
       uint32_t now = millis();
       Lock l;
@@ -934,6 +936,7 @@ static bool pollBox() {
       const int steps = boxStepsForGap(now - gLastFrame);          // the box's smoothing steps since the previous packet (more than one if packets were lost)
       if (gHave && now - gLastFrame < 2000) gIntervalMs = gIntervalMs == 0 ? (now - gLastFrame) : gIntervalMs * 0.9f + (now - gLastFrame) * 0.1f;
       speedPush(gSpeed, z, steps);
+      predictPush(gPredict, now, z, boxSpeed, steps);              // always fed, so switching Predict on needs no warm-up
       gLastFrame = now;
       gLastFrameUs = micros();
       if (gPerfOn) perfBoxFrame(gLastFrameUs);
@@ -943,7 +946,7 @@ static bool pollBox() {
       if (boost > 0.f && motionPct == 0 && gPrevValid) {           // (motion smoothing replaces the boost)
         const float lead = leadFactor(boost, boxSpeed, steps);     // the same for all 72 channels of this packet
         for (int q = 0; q < kZones; q++)
-          for (int c = 0; c < 3; c++) { f[q][c] = leadApply((float)z[q][c], gPrevY[q][c], lead); gPrevY[q][c] = z[q][c]; }
+          for (int c = 0; c < 3; c++) { f[q][c] = leadApplyQuiet((float)z[q][c], gPrevY[q][c], lead); gPrevY[q][c] = z[q][c]; }   // (a change of one level is rounding: not boosted)
       } else {
         for (int q = 0; q < kZones; q++)
           for (int c = 0; c < 3; c++) { f[q][c] = (float)z[q][c]; gPrevY[q][c] = z[q][c]; }
@@ -1160,8 +1163,9 @@ void relayLoop() {
 
   struct TSnap { bool enabled, whiteMin, turnOn, restore, hostChanged; int start, count, bri; float trim; int kind; float sat; bool vivid; bool darkOut; int spanFirst, spanLast; int blur; int lType, single, singleZones; float white[3]; bool linearLight; };
   TSnap sn[kMaxTargets];
-  int nT, fps, tvMode, motionPct, adaptiveCalm, fadeMs, flashSet;
-  bool globalOn, tvOff;
+  int nT, fps, tvMode, motionPct, adaptiveCalm, fadeMs, flashSet, levelsSet, boxSpeedSet;
+  bool globalOn, tvOff, predictOn;
+  float boostSet;
   FinishParams fin;
   {
     Lock l;
@@ -1173,6 +1177,7 @@ void relayLoop() {
     adaptiveCalm = gSet.adaptive;
     fadeMs = gSet.fadeMs;
     flashSet = gSet.flashLimit;
+    predictOn = gSet.predict; boostSet = gSet.kBoost; levelsSet = gSet.levels; boxSpeedSet = gSet.boxSpeed;
     fin.deadband = gSet.deadband; fin.blackCut = gSet.blackCut; fin.dither = gSet.dither;
     tvOff = gHave && now - gLastFrame < kStaleMs && tvIsOff(gBlack, now, (uint32_t)gSet.tvSecs * 1000u);   // the picture has been black long enough
     for (int i = 0; i < nT; i++) {
@@ -1268,6 +1273,12 @@ void relayLoop() {
     gEuroUs = us;
     interp = true;
     motionSettled = oneEuroStep(gEuro, gAdj, dt, adaptiveCalm, zi);
+  } else if (predictOn && fresh) {                           // Predict between packets: what the box sends next, worked out from its own smoothing (no delay)
+    float raw[kZones][3];
+    { Lock l; motionSettled = predictAt(gPredict, now, boostSet, raw); }   // Reaction boost is part of it (at the packet itself it is exactly the plain boost)
+    boxLevels(raw, levelsSet, boxSpeedSet);                  // then the same steps as every packet: Box levels, brightness / gamma / saturation / tone
+    adjustInto(zi, raw);
+    interp = true;                                           // the picture moves by itself: no easing on top, and ticks continue until it settles
   }
   if (adaptiveCalm <= 0 || motionPct > 0 || !fresh) gEuro.valid = false;     // off, or the picture stopped: it starts afresh from the next picture
   // Limit flashes: the picture of this tick (slid, filtered or as it is) with each zone's brightness change capped, for every target. Last, so nothing undoes it.

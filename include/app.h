@@ -79,6 +79,7 @@ struct Settings {
   int boxSpeed = 40;                   // the box's own "Speed of Diffusion" 10..100 % (how far each packet moves towards the new picture): what Reaction boost undoes; 100 = the box does not smooth
   int flashLimit = 0;                  // Limit flashes 0 (off) .. 100: how long a change from black to full white must take, in tens of ms (flashLimitStep in core.h)
   int fadeMs = 0;                      // Fade in / out 0..2000 ms: fade to black before a WLED is handed back (TV off, paused, box silent) and fade in when a stream starts (0 = at once)
+  bool predict = false;                // Predict between packets (predictAt in core.h): keep the lights moving between the box's Wi-Fi batches, no added delay; Motion and adaptive smoothing win
   bool snapCuts = false;               // show a scene cut at once (isSceneCut in core.h) instead of smoothing into it, whatever the timing setting
   int adaptive = 0;                    // adaptive smoothing 0..100: how calm (0 = off): smooths small changes, lets big ones through (oneEuroStep in core.h); Motion smoothing wins when both are on
   int motion = 0;                      // motion smoothing 0..100 %: slide between the Sync Box's pictures instead of jumping, shown that share of one picture interval late (0 = off; while on it replaces smoothing over time and the reaction boost)
@@ -103,6 +104,7 @@ struct Settings {
   String pagePass;
   // network
   String boxHost;                      // only accept the broadcast from this IP ("" = anyone)
+  bool boxMirror = false;              // the box sends its picture mirrored left to right: swap it back before anything uses it
   String ssid, pass;
 };
 

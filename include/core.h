@@ -49,7 +49,8 @@ bool resetReasonUnexpected(int code);
 
 // ---- Sync Box frame -------------------------------------------------------
 // Decodes one UDP payload. On success returns true and fills zones[24][3] (r,g,b).
-// Frame: 55 AA 5A n 00 b5 b6 b7 | KEY (len-83 bytes) | DATA (75 bytes), plaintext = DATA xor KEY = 06 04 06 + 24 x RGB.
+// Frame: 55 AA 5A n 00 b5 b6 b7 | KEY (len-83 bytes) | DATA (75 bytes), plaintext = DATA xor KEY = 06 04 06 + 24 x RGB,
+// where the key's last byte is taken from b7 (newer boxes send a copy of it with the lowest bit flipped; see docs/PROTOCOL.md).
 bool decodeFrame(const uint8_t* data, size_t len, uint8_t zones[kZones][3]);
 
 // What a datagram on the Sync Box port is, for telling "the box is silent" from "the box changed what it sends":
@@ -67,6 +68,8 @@ struct FrameInfo {
 };
 bool frameChecksumOk(const uint8_t* data, size_t len);
 FrameClass classifyFrame(const uint8_t* data, size_t len, uint8_t zones[kZones][3], FrameInfo* info);
+// Swaps the picture's left and right (column c <-> 5 - c in every row), for a box whose zones come mirrored (setting box.mirror).
+void mirrorZones(uint8_t zones[kZones][3]);
 
 // ---- Govee lights (LAN API) -------------------------------------------------
 // A Govee light with LAN control switched on takes JSON over UDP on port 4003. The "razer" streaming mode takes one colour per segment and
@@ -155,6 +158,13 @@ float leadFactor(float boost, int speedPercent = 40, int steps = 1);
 inline float leadApply(float y, float yPrev, float factor) {
   const float v = y + factor * (y - yPrev);
   return v < 0.f ? 0.f : (v > 255.f ? 255.f : v);
+}
+// Reaction boost that ignores a change of at most one level between two packets: the box rounds to whole levels, so such a change is mostly rounding, and
+// boosting it turns near-black rounding into shimmer (measured on a newer box's dark video: 4.5 % less frame-to-frame roughness, no loss of accuracy).
+// Used by the relay for every packet; leadApply / leadBoost are the plain versions (kept as they were).
+inline float leadApplyQuiet(float y, float yPrev, float factor) {
+  const float d = y - yPrev;
+  return leadApply(y, (d <= 1.f && d >= -1.f) ? y : yPrev, factor);
 }
 // How many smoothing steps happened between two packets that arrived gapMs apart: the box makes one about every 73 ms (13.7 packets a second) and the
 // link drops some, so a long gap holds several (measured: a gap of 200 ms held 3 steps). Packets that arrive together, or a normal 100 ms apart, are
@@ -348,6 +358,39 @@ void motionPush(Motion& m, uint32_t nowMs, const float zones[kZones][3]);
 bool motionAt(const Motion& m, uint32_t timeMs, float out[kZones][3]);
 // How far behind the newest picture to show: percent (0..100) of one picture interval.
 float motionDelayMs(const Motion& m, int percent);
+
+// ---- Predict between packets (setting look.predict): no added delay ----------
+// A newer box sends a frame about every 38 ms, but Wi-Fi hands them to the relay in batches about every 100 ms, and the relay held the newest packet in between.
+// This keeps the lights moving instead, by predicting what the box sends next. The box smooths: every frame moves the fraction s (Speed of Diffusion) of the way
+// to the picture, so from two packets the picture it is heading for is T = y + K (y - previous y) (K = leadFactor at full boost, the change taken through the
+// quiet rule above), and after j frame intervals it is at P(j) = T + (y - T) q^j, q = 1 - s. Reaction boost is applied to that (P + b (T - P); at j = 0 this is
+// exactly the plain Reaction boost), and a picture that keeps moving the same way is carried on, damped: half of the target's change per frame, only while its
+// last two changes agree in direction, each at least kPredictTrendDead levels and at most kPredictTrendJump (bigger is a cut or a flash). It stops after
+// kPredictMaxSteps frame intervals and waits for the next packet, which replaces the prediction. The box's frame interval is measured from the packets
+// (count per second, so batching does not matter). Simulated with a newer box's timing: slow pans 2.2 times smoother and 36 % closer to the picture than holding,
+// no overshoot on cuts; on real video recordings 6-9 % more frame-to-frame change (more motion, or more noise: judge it on the lights). Independent
+// implementation: tools/reference/predict.py.
+constexpr float kPredictMaxSteps = 4.f, kPredictTrendDamp = 0.5f, kPredictTrendDead = 2.f, kPredictTrendJump = 24.f;
+constexpr float kPredictDefaultFrameMs = 73.f, kPredictFrameMinMs = 15.f, kPredictFrameMaxMs = 150.f;
+constexpr uint32_t kPredictWindowMs = 1000;
+constexpr int kPredictWindowMin = 6;
+struct Predict {
+  bool valid = false;
+  float y[kZones][3] = {};          // the newest packet
+  float hist[3][kZones][3] = {};    // the latest targets, the newest last, each one frame after the one before
+  int nHist = 0;
+  uint32_t lastMs = 0;              // when the newest packet arrived
+  float q = 0.f;                    // what is left of a change after one frame of the box's smoothing (1 - s; 0 at 100 %)
+  float frameMs = kPredictDefaultFrameMs;   // the box's frame interval as measured
+  bool frameKnown = false;
+  uint32_t winStartMs = 0;          // the measuring window: when it started and how many packets it holds
+  int winN = 0;
+};
+void predictReset(Predict& p);
+// steps = boxStepsForGap since the packet before (0 = the first packet, or after a pause: start over); speedPercent = the Box speed setting
+void predictPush(Predict& p, uint32_t nowMs, const uint8_t zones[kZones][3], int speedPercent, int steps);
+// The picture to show at nowMs with Reaction boost `boost` (0..1). True when it no longer changes until the next packet. No packet yet: zeros and true.
+bool predictAt(const Predict& p, uint32_t nowMs, float boost, float out[kZones][3]);
 
 // ---- one colour for a whole light (a lamp or bulb: the "single colour" layout) ----
 // The zones are not equally big (each is the average over a window of the picture, docs/PROTOCOL.md): an average over the picture weighs each by its window's area,

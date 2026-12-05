@@ -7,7 +7,7 @@ between firmware versions; if your box behaves differently, please open an issue
 ## Transport
 
 * UDP **broadcast** from the box to `<subnet>.255`, destination port **19875** (source port 19876).
-* ~13 frames/s while the box is processing video, ~17-18 frames/s for a static colour.
+* ~13 frames/s while the box is processing video, ~17-18 frames/s for a static colour (the first box). The newer box sends ~23 frames/s.
 * No pairing, registration, authentication or encryption is needed to receive it: any host on the same layer-2 network
   can listen. (It therefore does not cross VLANs or routers, and some access points drop broadcast frames between
   clients - see *Troubleshooting* in the README.)
@@ -24,13 +24,16 @@ offset  size   meaning
 4       1      00
 5       1      varies (unknown)
 6       1      derived from n (unknown purpose; n-0x1F for odd n, n-0x1D for even n)
-7       1      varies (equals the last key byte in every capture)
-8       q      KEY, q = total length - 83  (3..10 bytes), sent in the clear
+7       1      the key's last byte (see below)
+8       q      KEY, q = total length - 83  (3..10 bytes), sent in the clear, except its last byte
 8+q     75     DATA
 ```
 
-`plain[i] = DATA[i] xor KEY[i mod q]` (the key repeats and restarts at the start of DATA), and the 75 plaintext
-bytes are:
+`plain[i] = DATA[i] xor KEY[i mod q]` (the key repeats and restarts at the start of DATA), where the key's **last byte is header byte 7**.
+The first box seen (FSB3P2.1, firmware Main 3.1.0) sends the same value in byte 7 and at the end of the key. A newer box
+sends the key's last byte with its lowest bit flipped, and only byte 7 holds the true one. Taking it from byte 7 decodes both. Using the copy at
+the end of the key on the newer box breaks every frame with a 3-byte key (the marker reads `06 04 07`) and flips the lowest bit of every value
+that is XORed with that byte in the others. The 75 plaintext bytes are:
 
 ```
 06 04 06               fixed marker (use it as the validity check)
@@ -49,7 +52,7 @@ every frame.
 | 4 | always `00` | no |
 | 5 | checksum: 167 + the sum of every byte except bytes 3 and 5, modulo 256 | no (holds on all 3,173 frames of a 4-minute capture) |
 | 6 | a fixed function of byte 3 (81 -> 32, 82 -> 35, 83 -> 34, 84 -> 37, 85 -> 36, 86 -> 39, 87 -> 38, 88 -> 3B, hex) | no |
-| 7 | the last byte of the key | no |
+| 7 | the last byte of the key (the copy at the end of the key is that XOR 1 on the newer box) | used as the key's last byte |
 
 After the header: the key (size - 83 bytes) and 75 data bytes. The plaintext starts with `06 04 06`, which the relay requires (it doubles as the
 integrity check). Those three bytes are probably the grid size (6 columns, 4 rows) plus one more value, which would fit the 24 zones, but that is a guess:
@@ -70,6 +73,9 @@ Only the **20 border zones** drive the box's own LED strip; the 8 interior zones
 (measured by lighting one zone at a time and filming the strip). Along each edge the strip follows the zones in screen
 order with no mirroring: top left->right 0..5, right top->bottom 5,11,17,23, bottom left->right 18..23, left
 top->bottom 0,6,12,18.
+
+A newer box sends the columns mirrored: the right of the screen arrives in column 0. The setup page's *Mirror the picture
+left/right* (`box.mirror`) swaps them back as each frame arrives, before anything else uses it.
 
 Each zone behaves like an *area average* of its region (a small bright square gives the same response anywhere inside
 the zone), but the regions overlap their neighbours a little - a bright block exactly filling one tile also leaks into

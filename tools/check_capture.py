@@ -86,7 +86,9 @@ def fingerprint(rows):
         q = collections.Counter(len(d) - 83 for _, d in ok)
         fp["key_lengths"] = sorted(q)
         fp["byte7_equals_last_key_byte"] = round(sum(1 for _, d in ok if d[7] == d[8 + len(d) - 83 - 1]) / len(ok), 4)
-        fp["marker"] = sorted({bytes(a ^ d[8 + (i % (len(d) - 83))] for i, a in enumerate(d[8 + len(d) - 83:][:3])).hex() for _, d in ok})
+        # byte 7 XOR the key's last byte as sent: 0 on the first box, 1 on the newer one (the decoder takes the key's last byte from byte 7)
+        fp["byte7_xor_sent_last_key_byte"] = sorted({d[7] ^ d[8 + len(d) - 83 - 1] for _, d in ok})
+        fp["marker"] = sorted({bytes(a ^ protocol.frame_key(d)[i % (len(d) - 83)] for i, a in enumerate(d[8 + len(d) - 83:][:3])).hex() for _, d in ok})
         fp["data_bytes"] = sorted({len(d) - 8 - (len(d) - 83) for _, d in ok})
         zones = [protocol.decode_frame(d) for _, d in ok]
         fp["zones"] = len(zones[0])
@@ -138,7 +140,8 @@ def show(fp, meta):
     print("  header byte 6 follows the known size table: %s   source UDP port(s): %s" % (fp["byte6_matches_known_table"], fp["source_ports"]))
     if "marker" in fp:
         print("  key lengths: %s   data bytes: %s   marker after decoding: %s   zones: %d" % (fp["key_lengths"], fp["data_bytes"], fp["marker"], fp["zones"]))
-        print("  header byte 7 = last key byte in %.1f%% of frames; header byte 5 is a checksum that holds in %.1f%% of frames" % (100 * fp["byte7_equals_last_key_byte"], fp["checksum_holds_pct"]))
+        print("  header byte 7 = last key byte as sent in %.1f%% of frames (byte 7 XOR it: %s; 0 = first box, 1 = newer box); header byte 5 is a checksum that holds in %.1f%% of frames"
+              % (100 * fp["byte7_equals_last_key_byte"], fp["byte7_xor_sent_last_key_byte"], fp["checksum_holds_pct"]))
         print("  the box smooths its own colours: each change is %s of the one before (the Reaction boost assumes 0.6)" % fp["box_smoothing_ratio"])
         print("  colours: %d..%d   all-black frames %.1f%%   identical to the previous frame %.1f%%" % (fp["zone_value_min"], fp["zone_value_max"], fp["frames_all_black_pct"], fp["identical_to_previous_pct"]))
     print("  Tuya announcements (UDP 6667/6666): %s" % fp["tuya_announcements"])

@@ -59,6 +59,9 @@ recordings made at 40 %: the undone steps rise instantly like a box at 100 % doe
 One case cannot be seen in the stream: when the packet just before a change is lost, the first packet after it already holds two steps but has a normal gap,
 so that one frame overshoots (up to about 60 % of the change at boost 100, about 25 % at boost 60, which is why 50-70 is the good place to start).
 
+A change of one level between two packets is not boosted (since 0.5.3): the box rounds to whole levels, and boosting that rounding made dark scenes shimmer
+(on a dark recording from a newer box, 4.5 % less frame-to-frame change, with no measurable loss of accuracy on moving pictures).
+
 ## Does Box speed match the box? (measured from the picture)
 
 The relay can check the number you entered for **Box speed** against the box itself, from its packets alone. With the speed s set in the box's app, every packet moves each colour
@@ -170,6 +173,27 @@ A likely cause (not proven on every router): when any device on the Wi-Fi networ
 broadcast packets until its next beacon and then releases them together. If that is your case, things worth trying: a 2.4 GHz network
 with only the Sync Box, the relay and WLED on it; checking your access point's broadcast / multicast / DTIM settings; or wiring the Sync Box
 if your model allows it. The relay can do nothing about it, but it always uses the newest frame of a burst.
+
+### Predict between packets (newer boxes)
+
+A newer box sends about 25 frames a second instead of 14, but on the same network they still reach the relay in batches about every 100 ms
+(pairs, sometimes three), and the newest of each batch is held until the next one. Unlike the first box, whose pairs were often the same picture twice, the
+newer box's frames in a batch are consecutive pictures 38 ms apart, so two of them show where the box is heading and how fast the picture moves. Look ->
+**Predict between packets** (off by default) uses that to keep the lights moving between batches: it follows the box's own smoothing toward the picture it is
+heading for (Reaction boost on top, so at the packet itself nothing changes), carries on a movement that the last three frames agree on (half of it, never
+across a jump of more than 24 levels, so not across a cut), and stops after four frame intervals until the next packet replaces the prediction. Nothing is shown
+later than before. Motion smoothing and Adaptive smoothing take precedence; it replaces Smoothing over time.
+
+Simulated with the newer box's timing (a frame every 38 ms, batches at each 102.4 ms beacon, the box moving 50 % per frame, output at 30 fps), against holding
+the newest packet with Reaction boost 60:
+
+| | slow pan: frame-to-frame change | slow pan: distance from the picture | real video: frame-to-frame change | overshoot on a cut |
+|---|---:|---:|---:|---:|
+| hold (0.5.2) | 9.36 | 12.45 | 1.55 (dark) / 16.9 (bright) | 0 % |
+| hold with the quiet boost (0.5.3, Predict off) | 9.34 | 12.47 | 1.48 / 16.9 | 0 % |
+| Predict between packets | 4.32 (2.2x smoother) | 8.03 (36 % closer) | 1.69 / 17.9 (6-9 % more) | 0 % |
+
+On real video the numbers cannot say whether the extra change is truer motion or noise (there is no true picture to compare with), so judge it on the lights.
 
 ## WLED tips
 

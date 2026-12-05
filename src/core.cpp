@@ -207,14 +207,21 @@ uint32_t blackForMs(const BlackTracker& t, uint32_t nowMs) { return t.black ? no
 bool tvIsOff(const BlackTracker& t, uint32_t nowMs, uint32_t delayMs) { return t.black && nowMs - t.since >= delayMs; }
 
 // ---------------------------------------------------------------------------
+// Byte i (0..q-1) of a frame's key. The key is the q bytes after the header, except its last byte, which is header byte 7: the first box
+// (FSB3P2.1, firmware Main 3.1.0) sends the two equal, a newer box sends the key's last byte with its lowest bit flipped and the true one
+// in byte 7. Taking byte 7 decodes both; the sent copy dropped every 3-byte-key frame of the newer box and put +-1 noise in the others.
+static inline uint8_t frameKeyByte(const uint8_t* d, size_t q, size_t i) { return i == q - 1 ? d[7] : d[8 + i]; }
+
 bool decodeFrame(const uint8_t* d, size_t len, uint8_t zones[kZones][3]) {
   if (len < 86 || len > 93) return false;
   if (d[0] != 0x55 || d[1] != 0xAA || d[2] != 0x5A || d[3] != len - 5) return false;
   const size_t q = len - 83;  // key length 3..10
-  const uint8_t* key = d + 8;
   const uint8_t* body = d + 8 + q;
   const size_t n = len - 8 - q;  // 75
   if (n != 75) return false;
+  uint8_t key[10];
+  memcpy(key, d + 8, q);
+  key[q - 1] = d[7];          // the key's last byte is header byte 7 (see frameKeyByte)
   uint8_t pt[75];
   size_t ki = 0;
   for (size_t i = 0; i < n; i++) {
@@ -246,12 +253,21 @@ FrameClass classifyFrame(const uint8_t* d, size_t len, uint8_t zones[kZones][3],
     fi.checksumOk = frameChecksumOk(d, len);
     if (len >= 86 && len <= 93) {                       // the key length is known, so the first payload bytes can be shown
       const size_t q = len - 83;
-      for (int i = 0; i < 3; i++) fi.head[i] = d[8 + q + i] ^ d[8 + (i % q)];
+      for (int i = 0; i < 3; i++) fi.head[i] = d[8 + q + i] ^ frameKeyByte(d, q, (size_t)i % q);
       fi.headKnown = true;
     }
     return kFrameNewLayout;
   }
   return kFrameUnreadable;
+}
+
+void mirrorZones(uint8_t zones[kZones][3]) {
+  for (int r = 0; r < 4; r++)                              // 6 columns x 4 rows (kZones)
+    for (int c = 0; c < 3; c++) {
+      uint8_t* a = zones[r * 6 + c];
+      uint8_t* b = zones[r * 6 + (5 - c)];
+      for (int k = 0; k < 3; k++) { const uint8_t t = a[k]; a[k] = b[k]; b[k] = t; }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -725,6 +741,69 @@ bool motionAt(const Motion& m, uint32_t timeMs, float out[kZones][3]) {
   }
   memcpy(out, last.z, sizeof last.z);                               // (not reached: the knots are in strictly increasing order)
   return true;
+}
+
+void predictReset(Predict& p) { p = Predict(); }
+
+static inline float clamp255(float v) { return v < 0.f ? 0.f : (v > 255.f ? 255.f : v); }
+
+void predictPush(Predict& p, uint32_t nowMs, const uint8_t zones[kZones][3], int speedPercent, int steps) {
+  p.q = speedPercent >= 100 ? 0.f : 1.f - (float)(speedPercent < 10 ? 10 : speedPercent) / 100.f;
+  if (!p.valid || steps <= 0) {                                    // the first packet, or after a pause: nothing to predict from yet
+    p.valid = true;
+    for (int z = 0; z < kZones; z++) for (int c = 0; c < 3; c++) p.y[z][c] = p.hist[0][z][c] = (float)zones[z][c];
+    p.nHist = 1;
+    p.lastMs = nowMs;
+    p.winStartMs = nowMs;
+    p.winN = 1;
+    return;
+  }
+  p.winN++;
+  if (nowMs - p.winStartMs >= kPredictWindowMs && p.winN >= kPredictWindowMin) {     // the box's frame interval: packets per window, whatever the batching
+    float iv = (float)(nowMs - p.winStartMs) / (float)(p.winN - 1);
+    iv = iv < kPredictFrameMinMs ? kPredictFrameMinMs : (iv > kPredictFrameMaxMs ? kPredictFrameMaxMs : iv);
+    p.frameMs = p.frameKnown ? 0.7f * p.frameMs + 0.3f * iv : iv;
+    p.frameKnown = true;
+    p.winStartMs = nowMs;
+    p.winN = 1;
+  }
+  const float k = leadFactor(1.f, speedPercent, steps);
+  if (steps != 1) p.nHist = 0;                                     // frames were lost in between: the target changes are not one frame apart
+  if (p.nHist == 3) { memmove(p.hist[0], p.hist[1], sizeof p.hist[0] * 2); p.nHist = 2; }
+  float(*t)[3] = p.hist[p.nHist];
+  for (int z = 0; z < kZones; z++)
+    for (int c = 0; c < 3; c++) {
+      const float y = (float)zones[z][c], d = y - p.y[z][c];
+      t[z][c] = clamp255(y + k * ((d <= 1.f && d >= -1.f) ? 0.f : d));
+      p.y[z][c] = y;
+    }
+  p.nHist++;
+  p.lastMs = nowMs;
+}
+
+bool predictAt(const Predict& p, uint32_t nowMs, float boost, float out[kZones][3]) {
+  if (!p.valid) { memset(out, 0, sizeof(float) * kZones * 3); return true; }
+  const float b = boost < 0.f ? 0.f : (boost > 1.f ? 1.f : boost);
+  float j = (float)(int32_t)(nowMs - p.lastMs) / p.frameMs;
+  j = j < 0.f ? 0.f : (j > kPredictMaxSteps ? kPredictMaxSteps : j);
+  const float keep = powf(p.q, j) * (1.f - b);                     // what is left of (y - T) after j frames, with the boost
+  const float(*t)[3] = p.hist[p.nHist - 1];
+  const bool trend = p.nHist == 3;
+  const bool easing = p.q > 0.f && b < 1.f;
+  bool moving = false;
+  for (int z = 0; z < kZones; z++)
+    for (int c = 0; c < 3; c++) {
+      const float y = p.y[z][c], tv = t[z][c];
+      float tr = 0.f;
+      if (trend) {
+        const float d1 = p.hist[1][z][c] - p.hist[0][z][c], d2 = p.hist[2][z][c] - p.hist[1][z][c];
+        const float a1 = fabsf(d1), a2 = fabsf(d2);
+        if (a1 >= kPredictTrendDead && a2 >= kPredictTrendDead && (d1 > 0.f) == (d2 > 0.f) && a1 <= kPredictTrendJump && a2 <= kPredictTrendJump) tr = 0.5f * (d1 + d2);
+      }
+      if (tr != 0.f || (easing && y != tv)) moving = true;
+      out[z][c] = clamp255(tv + (y - tv) * keep + kPredictTrendDamp * tr * j);
+    }
+  return j >= kPredictMaxSteps || !moving;
 }
 
 float motionDelayMs(const Motion& m, int percent) {

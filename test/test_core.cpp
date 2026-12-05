@@ -187,7 +187,9 @@ int main(int argc, char** argv) {
   FILE* f = fopen(path, "r");
   if (!f) { printf("cannot open %s\n", path); return 2; }
   static char line[400000];
-  int nDecode = 0, nUv = 0, nLin = 0, nLoop = 0, nDdp = 0, nApply = 0, nClassify = 0, nUsage = 0, nGovee = 0, nSharp = 0, nVivid = 0, nMotion = 0, nBlur = 0, nSpeed = 0, nFinish = 0, nAdapt = 0, nCut = 0, cutBad = 0, cutYes = 0, nSingle = 0, singleBad = 0, nLevels = 0, levelsBad = 0, nTone = 0, toneBad = 0, nFlash = 0, nLinMix = 0, linBad = 0;
+  int nDecode = 0, nUv = 0, nLin = 0, nLoop = 0, nDdp = 0, nApply = 0, nClassify = 0, nUsage = 0, nGovee = 0, nSharp = 0, nVivid = 0, nMotion = 0, nBlur = 0, nSpeed = 0, nFinish = 0, nAdapt = 0, nCut = 0, cutBad = 0, cutYes = 0, nSingle = 0, singleBad = 0, nLevels = 0, levelsBad = 0, nTone = 0, toneBad = 0, nFlash = 0, nLinMix = 0, linBad = 0, nPredict = 0, nLeadQ = 0;
+  CHECK(fabsf(leadApplyQuiet(10.f, 9.f, 1.5f) - 10.f) < 1e-6f && fabsf(leadApplyQuiet(10.f, 8.f, 1.5f) - 13.f) < 1e-6f && leadApplyQuiet(5.f, 4.f, 0.f) == leadApply(5.f, 4.f, 0.f),
+        "leadApplyQuiet ignores a change of one level and boosts a bigger one like leadApply");
   float linWorst = 0.f;
   while (fgets(line, sizeof line, f)) {
     if (line[0] == '#' || line[0] == '\n') continue;
@@ -415,6 +417,49 @@ int main(int argc, char** argv) {
       }
       CHECK(bad == 0 && worst < 0.02f, "motion: %d of %d queries disagree about reaching the newest picture, worst colour difference %.4f", bad, nQ, worst);
       nMotion++;
+    } else if (k == "LEADQ") {
+      // LEADQ <y> <yPrev> <factor> <expected>: Reaction boost that ignores a change of one level
+      float y = 0, yp = 0, f = 0, want = 0;
+      if (sscanf(rest, "%f %f %f %f", &y, &yp, &f, &want) != 4) { CHECK(false, "bad LEADQ line"); continue; }
+      const float got = leadApplyQuiet(y, yp, f);
+      CHECK(fabsf(got - want) < 0.001f, "leadApplyQuiet(%g, %g, %g) = %.4f, want %.4f", y, yp, f, got, want);
+      nLeadQ++;
+    } else if (k == "PREDICT") {
+      // PREDICT <pushes> <queries> <speed> <boost> <frameMs> <name> then <ms> <steps> <hex zones> per packet and <ms> <settled> <72 floats> per query
+      const char* p = rest;
+      int nP = 0, nQ = 0, spd = 0, adv = 0;
+      float boost = 0, expFrame = 0;
+      char name[64] = {0};
+      if (sscanf(p, "%d %d %d %f %f %63s%n", &nP, &nQ, &spd, &boost, &expFrame, name, &adv) != 6) { CHECK(false, "bad PREDICT line"); continue; }
+      p += adv;
+      static Predict pr;
+      predictReset(pr);
+      for (int i = 0; i < nP; i++) {
+        unsigned ms = 0; int st = 0; char hex[200] = {0};
+        sscanf(p, " %u %d %199s%n", &ms, &st, hex, &adv);
+        p += adv;
+        const auto zb = fromHex(hex);
+        uint8_t z[kZones][3];
+        memcpy(z, zb.data(), sizeof z);
+        predictPush(pr, ms, z, spd, st);
+      }
+      CHECK(fabsf(pr.frameMs - expFrame) < 0.01f, "predict %s: frame interval %.4f, want %.4f", name, pr.frameMs, expFrame);
+      int bad = 0, moving = 0;
+      float worst = 0.f;
+      for (int i = 0; i < nQ; i++) {
+        unsigned ms = 0; int settled = 0;
+        sscanf(p, " %u %d%n", &ms, &settled, &adv);
+        p += adv;
+        float want[kZones * 3];
+        for (int j = 0; j < kZones * 3; j++) { sscanf(p, " %f%n", &want[j], &adv); p += adv; }
+        float got[kZones][3];
+        const bool s = predictAt(pr, ms, boost, got);
+        if (s != (settled != 0)) bad++;
+        if (!s) moving++;
+        for (int j = 0; j < kZones * 3; j++) { const float d = fabsf(got[j / 3][j % 3] - want[j]); if (d > worst) worst = d; }
+      }
+      CHECK(bad == 0 && worst < 0.02f, "predict %s: %d of %d queries disagree about settling (%d moving), worst colour difference %.4f", name, bad, nQ, moving, worst);
+      nPredict++;
     } else if (k == "LINMIX") {
       // LINMIX <leds> <tv first> <tv last> <72 zone floats> | <leds*3 floats>: a straight run mixed in linear light (targetOutTick with linearLight)
       int n = 0, sf = 0, sl = 0, adv = 0;
@@ -1154,6 +1199,15 @@ int main(int argc, char** argv) {
       free(fr);
     }
     CHECK(validOk == 8, "frames built with every key length 3..10 classify as readable with a good checksum (%d of 8)", validOk);
+    { uint8_t z[kZones][3], m[kZones][3];                      // mirrorZones: column c <-> 5 - c in every row, rows untouched, twice = unchanged
+      for (int i = 0; i < kZones; i++) for (int k = 0; k < 3; k++) z[i][k] = (uint8_t)(i * 3 + k);
+      memcpy(m, z, sizeof z);
+      mirrorZones(m);
+      bool okM = true;
+      for (int r = 0; r < 4; r++) for (int c = 0; c < 6; c++) okM = okM && memcmp(m[r * 6 + c], z[r * 6 + 5 - c], 3) == 0;
+      CHECK(okM && m[0][0] == z[5][0] && m[23][2] == z[18][2], "mirrorZones swaps left and right in every row (zone 0 <-> 5, 18 <-> 23)");
+      mirrorZones(m);
+      CHECK(memcmp(m, z, sizeof z) == 0, "mirroring twice gives the picture back"); }
     for (int it = 0; it < 30000; it++) {
       uint8_t tmp[300];
       size_t n;
@@ -1418,8 +1472,9 @@ int main(int argc, char** argv) {
       uint8_t f[100];
       const size_t q = 3 + rnd() % 8, len = 83 + q;
       f[0] = 0x55; f[1] = 0xAA; f[2] = 0x5A; f[3] = (uint8_t)(len - 5);
-      for (int i = 4; i < 8; i++) f[i] = (uint8_t)rnd();
+      for (int i = 4; i < 7; i++) f[i] = (uint8_t)rnd();
       for (size_t i = 0; i < q; i++) f[8 + i] = (uint8_t)rnd();
+      f[7] = f[8 + q - 1];                    // as the first box sends it: the original ignored byte 7, now the key's last byte comes from it
       uint8_t pt[75];
       pt[0] = 6; pt[1] = 4; pt[2] = 6;
       for (int i = 3; i < 75; i++) pt[i] = (uint8_t)rnd();
@@ -1428,7 +1483,7 @@ int main(int argc, char** argv) {
       const uint32_t mode = rnd() % 6;
       if (mode == 1) f[8 + q + rnd() % 3] ^= 0x10;                          // breaks the built-in check
       else if (mode == 2) use = len - 1 - rnd() % 3;
-      else if (mode == 3) f[(int)(rnd() % 8)] ^= (uint8_t)(1u << (rnd() % 8));
+      else if (mode == 3) f[(int)(rnd() % 7)] ^= (uint8_t)(1u << (rnd() % 8));   // (not byte 7: there the new decoder differs on purpose)
       uint8_t z1[kZones][3] = {}, z2[kZones][3] = {};
       FrameInfo i1, i2;
       const FrameClass c1 = classifyFrame(f, use, z1, &i1), c2 = legacy::classifyFrame(f, use, z2, &i2);
@@ -1501,8 +1556,8 @@ int main(int argc, char** argv) {
   CHECK(nLevels >= 30 && levelsBad == 0, "box levels agree with the reference in %d vectors (%d differ)", nLevels, levelsBad);
   CHECK(nSingle >= 75 && singleBad == 0, "single-colour lights: colour and picture map agree with the reference in %d vectors (%d differ)", nSingle, singleBad);
   CHECK(nCut > 100 && cutBad == 0 && cutYes >= 5, "isSceneCut agrees with the reference on %d packet pairs (%d of them cuts; %d disagree)", nCut, cutYes, cutBad);
-  printf("decode %d, classify %d, usage %d, uv %d, linear %d, loop %d, apply %d, ddp %d, govee %d, sharp %d, vivid %d, motion %d, blur %d, speed %d, finish %d, adapt %d, cut %d vectors; %d checks passed, %d failed\n",
-         nDecode, nClassify, nUsage, nUv, nLin, nLoop, nApply, nDdp, nGovee, nSharp, nVivid, nMotion, nBlur, nSpeed, nFinish, nAdapt, nCut, g_pass, g_fail);
+  printf("decode %d, classify %d, usage %d, uv %d, linear %d, loop %d, apply %d, ddp %d, govee %d, sharp %d, vivid %d, motion %d, blur %d, speed %d, finish %d, adapt %d, cut %d, predict %d, leadq %d vectors; %d checks passed, %d failed\n",
+         nDecode, nClassify, nUsage, nUv, nLin, nLoop, nApply, nDdp, nGovee, nSharp, nVivid, nMotion, nBlur, nSpeed, nFinish, nAdapt, nCut, nPredict, nLeadQ, g_pass, g_fail);
   printf(g_fail ? "SOME FAILED\n" : "ALL PASSED\n");
   return g_fail ? 1 : 0;
 }
