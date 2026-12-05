@@ -4,7 +4,9 @@ What changed in each release, written for someone deciding whether to update. Up
 default). Anything you may want to check after updating is marked **After updating**. The full list of commits is on the
 repository's releases page.
 
-## Not released yet
+## 0.5.3 - 2026-12-05
+
+Support for a newer Sync Box, which changed what it broadcasts:
 
 * Fix: newer Sync Boxes no longer make the lights flicker. A newer box sends the colour key slightly differently (the key's last byte is sent with
   its lowest bit flipped, the true one is in header byte 7). The relay used the sent copy, so it threw away about one frame in seven (counted as
@@ -12,7 +14,7 @@ repository's releases page.
   The relay now takes the key's last byte from header byte 7, which decodes the older box exactly as before.
 * New: **Mirror the picture left/right** (setup page, next to *Only accept this box*; `box.mirror` in the settings). A newer box sends its picture
   mirrored, so colours from the right of the screen showed up on the left of the lights. Tick it once and every target follows the right side again,
-  without recalibrating. Off by default.
+  without recalibrating. Off by default. **After updating**, if you have a newer box: check that the lights follow the right side of the picture, and tick it if not.
 * New: **Predict between packets** (Look; `look.predict`, off by default). A newer box sends about 25 frames a second, but Wi-Fi still hands them over in
   batches about every 100 ms, and the lights held the newest one in between. With this on they keep moving between batches along what the box will send next,
   without any added delay: in a simulation of the newer box, slow pans were 2.2 times smoother and 36 % closer to the picture. Try it on your lights: on real
