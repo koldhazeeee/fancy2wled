@@ -325,9 +325,17 @@
   var EDGE = { top: [0, 1, 2, 3, 4, 5], right: [5, 11, 17, 23], bottom: [18, 19, 20, 21, 22, 23], left: [0, 6, 12, 18] };
   function clamp01(x) { return x < 0 ? 0 : (x > 1 ? 1 : x); }
   // Where along its edge each zone looks (fraction of the picture width for top / bottom, height for left / right): the middle of the window the box
-  // averages for that zone. Not an even grid: measured with tools/sync_probe, see docs/PROTOCOL.md. Same numbers as core.cpp.
-  var POS_ACROSS = [0.0797, 0.2359, 0.3922, 0.5797, 0.7359, 0.8922], POS_DOWN = [0.0287, 0.3356, 0.6134, 0.9736];
-  var EDGE_POS = { top: POS_ACROSS, bottom: POS_ACROSS, left: POS_DOWN, right: POS_DOWN };
+  // averages for that zone. Not an even grid: measured with tools/sync_probe, see docs/PROTOCOL.md. Same numbers as core.cpp. Index 0: the first box (six
+  // windows across); 1: the newer box (four per edge, its corner zones on the sides), chosen with setBoxGeometry (the board's box.layout).
+  var POS_ACROSS = [[0.0797, 0.2359, 0.3922, 0.5797, 0.7359, 0.8922], [0.0083, 0.2346, 0.4065, 0.5938, 0.7664, 0.9917]];
+  var POS_DOWN = [[0.0287, 0.3356, 0.6134, 0.9736], [0.1111, 0.3574, 0.6352, 0.8889]];
+  var EDGE_POS = null;
+  function setBoxGeometry(g) {
+    var k = (g === 1 || g === 'newer') ? 1 : 0;
+    EDGE_POS = { top: POS_ACROSS[k], bottom: POS_ACROSS[k], left: POS_DOWN[k], right: POS_DOWN[k] };
+    return k;
+  }
+  setBoxGeometry(0);
   function interp(edge, t) {
     var z = EDGE[edge], p = EDGE_POS[edge], k = z.length, j0 = 0;
     if (t <= p[0]) return [z[0], z[1], 0];
@@ -552,7 +560,7 @@
     boxBlur: boxBlur, otsu: otsu, component: component, allComponents: allComponents,
     detectTV: detectTV, detectSquares: detectSquares, squareCentres: squareCentres, locateBlob: locateBlob,
     homography: homography, homographyFit: homographyFit, applyH: applyH, invertH: invertH, quadFromH: quadFromH,
-    uvToEntry: uvToEntry, edgeOf: edgeOf, tableLinear: tableLinear, tableLoop: tableLoop, autoSides: autoSides,
+    setBoxGeometry: setBoxGeometry, uvToEntry: uvToEntry, edgeOf: edgeOf, tableLinear: tableLinear, tableLoop: tableLoop, autoSides: autoSides,
     smoothInfo: smoothInfo, applyTable: applyTable,
     cleanSamples: cleanSamples, smoothSamples: smoothSamples, positionsFromSamples: positionsFromSamples,
     tableFromPositions: tableFromPositions, tvSpan: tvSpan, tableToHex: tableToHex, tableFromHex: tableFromHex,

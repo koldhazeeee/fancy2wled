@@ -187,7 +187,7 @@ int main(int argc, char** argv) {
   FILE* f = fopen(path, "r");
   if (!f) { printf("cannot open %s\n", path); return 2; }
   static char line[400000];
-  int nDecode = 0, nUv = 0, nLin = 0, nLoop = 0, nDdp = 0, nApply = 0, nClassify = 0, nUsage = 0, nGovee = 0, nSharp = 0, nVivid = 0, nMotion = 0, nBlur = 0, nSpeed = 0, nFinish = 0, nAdapt = 0, nCut = 0, cutBad = 0, cutYes = 0, nSingle = 0, singleBad = 0, nLevels = 0, levelsBad = 0, nTone = 0, toneBad = 0, nFlash = 0, nLinMix = 0, linBad = 0, nPredict = 0, nLeadQ = 0;
+  int nDecode = 0, nUv = 0, nLin = 0, nLoop = 0, nDdp = 0, nApply = 0, nClassify = 0, nUsage = 0, nGovee = 0, nSharp = 0, nVivid = 0, nMotion = 0, nBlur = 0, nSpeed = 0, nFinish = 0, nAdapt = 0, nCut = 0, cutBad = 0, cutYes = 0, nSingle = 0, singleBad = 0, nLevels = 0, levelsBad = 0, nTone = 0, toneBad = 0, nFlash = 0, nLinMix = 0, linBad = 0, nPredict = 0, nLeadQ = 0, nGeometry = 0;
   CHECK(fabsf(leadApplyQuiet(10.f, 9.f, 1.5f) - 10.f) < 1e-6f && fabsf(leadApplyQuiet(10.f, 8.f, 1.5f) - 13.f) < 1e-6f && leadApplyQuiet(5.f, 4.f, 0.f) == leadApply(5.f, 4.f, 0.f),
         "leadApplyQuiet ignores a change of one level and boosts a bigger one like leadApply");
   float linWorst = 0.f;
@@ -269,6 +269,10 @@ int main(int argc, char** argv) {
       CHECK(fabsf(sum - count) < 0.01f * count + 0.01f, "usage %s n=%d: the zones add up to %.2f, not %d", type, count, sum, count);
       CHECK(worst < 0.5f + 0.01f * count, "usage %s n=%d: worst zone differs from the reference by %.3f", type, count, worst);
       nUsage++;
+    } else if (k == "GEOMETRY") {                       // the zone positions the following layout lines were made with (box.layout)
+      setBoxGeometry(atoi(rest));
+      CHECK(boxGeometry() == atoi(rest), "geometry %s was not taken", rest);
+      nGeometry++;
     } else if (k == "UV") {
       float u, v; int a, b, ff, dd;
       if (sscanf(rest, "%f %f %d,%d,%d,%d", &u, &v, &a, &b, &ff, &dd) == 6) {
@@ -1552,6 +1556,7 @@ int main(int argc, char** argv) {
   CHECK(fabsf(linearEncode(linearDecode(128.f)) - 128.f) < 0.5f && linearDecode(0.f) == 0.f && fabsf(linearEncode(255.f) - 255.f) < 1e-3f && fabsf(linearEncode(1.f) - 20.31f) < 0.6f,
         "linear light: decode then encode gives the value back, black stays black, white stays white, near black is fine");
   CHECK(nFlash == 3, "limit flashes: %d of 3 sequences", nFlash);
+  CHECK(nGeometry == 2 && boxGeometry() == kGeometryFirst, "the newer box's zone positions were tested (%d geometry switches) and the first box's are back", nGeometry);
   CHECK(nTone >= 12 && toneBad == 0, "colour temperature and vibrance agree with the reference in %d vectors (%d differ)", nTone, toneBad);
   CHECK(nLevels >= 30 && levelsBad == 0, "box levels agree with the reference in %d vectors (%d differ)", nLevels, levelsBad);
   CHECK(nSingle >= 75 && singleBad == 0, "single-colour lights: colour and picture map agree with the reference in %d vectors (%d differ)", nSingle, singleBad);

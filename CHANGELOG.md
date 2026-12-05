@@ -4,6 +4,18 @@ What changed in each release, written for someone deciding whether to update. Up
 default). Anything you may want to check after updating is marked **After updating**. The full list of commits is on the
 repository's releases page.
 
+## Unreleased
+
+* New: **Box zones** (setup page, Status, next to *Mirror the picture left/right*; `box.layout` = `first` or `newer`). Measured with a laptop feeding known
+  pictures into a newer Sync Box: it looks at four windows along each edge, and its corner zones belong to the sides, where the first box has six windows
+  across. With *Newer Sync Box* every generated layout and a new phone calibration place the zones where that box looks, so LEDs near the corners and along
+  the sides follow the right part of the picture, and the picture map on the Layout view shows that box's windows. Default *First Sync Box* (nothing
+  changes). **After updating**, if you have a newer box: choose it, and calibrate again with the phone if you use phone calibration (a stored
+  calibration keeps the positions it was made with).
+* Docs: PROTOCOL.md describes the newer box: where it looks, its LED Strip Position and Aspect settings, its level curve and what its app settings do to
+  the broadcast.
+* Sync probe (`tools/sync_probe`): a `bars` suite (letterbox and pillarbox pictures) to see how the box treats black bars.
+
 ## 0.5.3 - 2026-12-05
 
 Support for a newer Sync Box, which changed what it broadcasts:

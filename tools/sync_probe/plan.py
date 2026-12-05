@@ -17,7 +17,13 @@ import colorsys
 W, H = 1920, 1080
 REFRESH = 60.0                      # the laptop's refresh rate the flash patterns are counted in
 DEFAULT_SUITES = ["levels", "colors", "flash", "grow", "grad", "motion"]
-ALL_SUITES = DEFAULT_SUITES + ["scan"]
+ALL_SUITES = DEFAULT_SUITES + ["scan", "bars"]
+
+# The "bars" suite: a picture with black bars, to see whether the box finds them (aspect "Auto") and where its zones look then. Inside the picture area
+# a grey background with a white rectangle growing from the area's left / top edge; the bars stay black. (name, x, y, w, h) on the 1920 x 1080 screen.
+BAR_AREAS = [("lb", 0, 140, W, 800),        # 2.39:1 film: bars 140 px at the top and the bottom
+             ("pb", 240, 0, 1440, H)]       # 4:3: bars 240 px left and right
+BAR_GREY = 128
 
 GREYS = [0, 1, 2, 3, 4, 6, 8, 12, 16, 20, 24, 32, 48, 64, 96, 128, 160, 192, 224, 235, 240, 246, 250, 253, 254, 255]
 GREYS_QUICK = [0, 8, 16, 32, 64, 128, 192, 235, 255]
@@ -104,6 +110,20 @@ def build_plan(suites=None, quick=False, scan_step=4, flash=True):
             solid(suite, "scany-base", [0, 0, 0], 1500)
             for y in range(0, H, scan_step):
                 add(suite, "scany-%d" % y, "rects", 500, bg=[0, 0, 0], rects=[{"x": 0, "y": y, "w": W, "h": scan_step, "rgb": [255, 255, 255]}])
+        elif suite == "bars":                       # ids <area>-<axis>-<edge>: the white rectangle reaches `edge` (screen pixels); the first is the area without it
+            hold = 700 if quick else 800
+            sx, sy = (40, 30) if quick else (20, 15)
+            for name, ax, ay, aw, ah in BAR_AREAS:
+                area = {"x": ax, "y": ay, "w": aw, "h": ah, "rgb": [BAR_GREY] * 3}
+                for axis, a0, length, st in (("x", ax, aw, sx), ("y", ay, ah, sy)):
+                    for d in range(0, length + 1, st):
+                        if d == 0:
+                            white = []
+                            dur = 3000 if axis == "x" else 1500     # time for the box to find the bars of a new picture
+                        else:
+                            white = [{"x": ax, "y": ay, "w": d, "h": ah, "rgb": [255] * 3} if axis == "x" else {"x": ax, "y": ay, "w": aw, "h": d, "rgb": [255] * 3}]
+                            dur = hold
+                        add(suite, "%s-%s-%d" % (name, axis, a0 + d), "rects", dur, bg=[0, 0, 0], rects=[area] + white)
         else:
             raise ValueError("unknown suite %r (known: %s)" % (suite, ", ".join(ALL_SUITES)))
         gap(1500)

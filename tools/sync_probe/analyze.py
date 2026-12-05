@@ -456,14 +456,15 @@ def plateau_rises(xs, fs, tol=0.07):
     return [(xs[a[1]], xs[b[0]], b[2] - a[2]) for a, b in zip(merged, merged[1:]) if b[2] - a[2] > tol]
 
 
-def grow_analysis(run, tau, axis):
-    """What each zone sees, from a white rectangle that grows from the left (axis 'x') or the top ('y'): per zone the steps of its response."""
-    pre = "growx-" if axis == "x" else "growy-"
+def grow_analysis(run, tau, axis, suite="grow", pre=None, start=0):
+    """What each zone sees, from a white rectangle that grows from the left (axis 'x') or the top ('y'): per zone the steps of its response.
+    suite / pre / start: the "bars" suite grows the rectangle from `start` (the edge of the picture area) with ids <pre><edge>."""
+    pre = pre or ("growx-" if axis == "x" else "growy-")
     items = []
-    for i, seg in run.segs("grow", pre):
+    for i, seg in run.segs(suite, pre):
         items.append((int(seg["id"][len(pre):]), i))
     items.sort()
-    if len(items) < 8 or items[0][0] != 0:
+    if len(items) < 8 or items[0][0] != start:
         return None
     step = items[1][0] - items[0][0]
     meds = []
@@ -472,9 +473,10 @@ def grow_analysis(run, tau, axis):
         m = run.zone_medians(a, b)
         if m is not None:
             meds.append((size, m))
-    if len(meds) < 8 or meds[0][0] != 0:
+    if len(meds) < 8 or meds[0][0] != start:
         return None
     base, white = meds[0][1], meds[-1][1]
+    base_levels, white_levels = [round(v, 1) for v in base], [round(v, 1) for v in white]
     zsize = ZW if axis == "x" else ZH
     xs = [s for s, _ in meds]
     zones = {}
@@ -487,7 +489,20 @@ def grow_analysis(run, tau, axis):
         rises = plateau_rises(xs, fs)
         zones[z] = {"total": sum(d for _, _, d in rises), "series": (xs, fs),
                     "rises": [{"from": a, "to": c, "centre": (a + c) / 2.0, "offset": (a + c) / 2.0 - start, "delta": d, "width": c - a} for a, c, d in rises]}
-    return {"axis": axis, "step": step, "steps_with_data": len(meds), "steps": len(items), "zones": zones}
+    return {"axis": axis, "step": step, "steps_with_data": len(meds), "steps": len(items), "zones": zones, "base": base_levels, "white": white_levels}
+
+
+def bars_analysis(run, tau):
+    """The "bars" suite: per picture area (plan.BAR_AREAS) and axis the growing-rectangle analysis, so where the zones look when the picture has black bars."""
+    out = {}
+    for name, ax, ay, aw, ah in planmod.BAR_AREAS:
+        for axis, a0 in (("x", ax), ("y", ay)):
+            g = grow_analysis(run, tau, axis, "bars", "%s-%s-" % (name, axis), a0)
+            if g:
+                g["area"] = [ax, ay, aw, ah]
+                g["geometry"] = zone_geometry(g)
+                out["%s-%s" % (name, axis)] = g
+    return out
 
 
 def is_sharp(r, step):
@@ -689,6 +704,7 @@ def analyse(run):
     rep["scan_x"], rep["scan_y"] = scan_analysis(run, use_tau, "x"), scan_analysis(run, use_tau, "y")
     rep["motion_x"] = motion_delay(run, "x", gx)
     rep["motion_y"] = motion_delay(run, "y", gy)
+    rep["bars"] = bars_analysis(run, use_tau)
     return rep
 
 
@@ -801,38 +817,52 @@ def print_report(rep, out=print):
         if not g:
             out("  %s: (not recorded)" % label)
             continue
-        out("  %s: zone size %d px, rectangle grew in steps of %d px (%d of %d steps had packets); positions are good to about +-%d px" % (
-            label, zsize, g["step"], g["steps_with_data"], g["steps"], g["step"] // 2))
-        geo = rep["geometry_x" if key == "grow_x" else "geometry_y"]
-        groups = {}
-        for z in sorted(g["zones"]):
-            info = g["zones"][z]
-            sig = tuple(int(round(r["centre"] / float(g["step"]))) for r in info["rises"])
-            groups.setdefault(sig, []).append(z)
-        for sig, zs in sorted(groups.items(), key=lambda kv: kv[1][0]):
-            gz = geo.get(zs[0]) or geo.get(str(zs[0]))
-            names = ", ".join(str(z) for z in zs)
-            if not gz:
-                out("     zones %s: no change at all" % names)
-            elif gz["kind"] == "ramp":
-                out("     zones %s: an average over %.0f to %.0f px (a %.0f px wide window; the zone's own area is %.0f px)" % (names, gz["window"][0], gz["window"][1], gz["window"][1] - gz["window"][0], zsize))
-            elif gz["kind"] == "spot":
-                out("     zones %s: one thin spot or line at %.0f px (everything within %.0f px)" % (names, (gz["window"][0] + gz["window"][1]) / 2.0, gz["window"][1] - gz["window"][0]))
-            elif gz["kind"] == "points":
-                out("     zones %s: %d single sample points at %s px" % (names, len(gz["points"]), ", ".join("%.0f" % c for c, _ in gz["points"])))
-            else:
-                out("     zones %s: a mixed response between %.0f and %.0f px" % (names, gz["window"][0], gz["window"][1]))
-        p = rep["points_x" if key == "grow_x" else "points_y"]
-        if p:
-            out("     -> the most common zone has %d single sample points, at about %s px from the start of the zone (%d of %d zones)" % (
-                p["count"], ", ".join("%.0f" % o for o in p["offsets"]), p["lines_with_that_count"], p["lines"]))
+        print_grow(g, rep["geometry_x" if key == "grow_x" else "geometry_y"], rep["points_x" if key == "grow_x" else "points_y"], label, zsize, out)
     for key in ("scan_x", "scan_y"):
         sc = rep[key]
         if sc:
             out("  scan %s (steps of %d px): zones that responded and where:" % (sc["axis"], sc["step"]))
             for z in sorted(sc["zones"]):
                 out("     zone %2d: %s" % (z, ", ".join("%d-%d (%.0f%%)" % (g["from"], g["to"], g["peak"] * 100) for g in sc["zones"][z])))
+    if rep.get("bars"):
+        out("")
+        out("WITH BLACK BARS (grey %d picture area, black bars; a white rectangle grows from the area's left / top edge)" % planmod.BAR_GREY)
+        for key, g in rep["bars"].items():
+            x, y, w, h = g["area"]
+            out("  %s: picture area x %d-%d, y %d-%d" % (key, x, x + w, y, y + h))
+            print_grow(g, g["geometry"], None, "across (x)" if g["axis"] == "x" else "down (y)", ZW if g["axis"] == "x" else ZH, out)
+            out("     level of each zone with the grey area only (zones 0-23): " + " ".join("%.0f" % v for v in g["base"]))
     out("=" * 78)
+
+
+def print_grow(g, geo, p, label, zsize, out):
+    """The report lines of one growing-rectangle analysis (grow_analysis) with its zone_geometry `geo` and sample_points `p`."""
+    out("  %s: zone size %d px, rectangle grew in steps of %d px (%d of %d steps had packets); positions are good to about +-%d px" % (
+        label, zsize, g["step"], g["steps_with_data"], g["steps"], g["step"] // 2))
+    unchanged = [z for z in range(24) if z not in g["zones"] and str(z) not in g["zones"]]
+    if unchanged:
+        out("     zones %s: no change at all" % ", ".join(str(z) for z in unchanged))
+    groups = {}
+    for z in sorted(g["zones"]):
+        info = g["zones"][z]
+        sig = tuple(int(round(r["centre"] / float(g["step"]))) for r in info["rises"])
+        groups.setdefault(sig, []).append(z)
+    for sig, zs in sorted(groups.items(), key=lambda kv: kv[1][0]):
+        gz = geo.get(zs[0]) or geo.get(str(zs[0]))
+        names = ", ".join(str(z) for z in zs)
+        if not gz:
+            out("     zones %s: no change at all" % names)
+        elif gz["kind"] == "ramp":
+            out("     zones %s: an average over %.0f to %.0f px (a %.0f px wide window; the zone's own area is %.0f px)" % (names, gz["window"][0], gz["window"][1], gz["window"][1] - gz["window"][0], zsize))
+        elif gz["kind"] == "spot":
+            out("     zones %s: one thin spot or line at %.0f px (everything within %.0f px)" % (names, (gz["window"][0] + gz["window"][1]) / 2.0, gz["window"][1] - gz["window"][0]))
+        elif gz["kind"] == "points":
+            out("     zones %s: %d single sample points at %s px" % (names, len(gz["points"]), ", ".join("%.0f" % c for c, _ in gz["points"])))
+        else:
+            out("     zones %s: a mixed response between %.0f and %.0f px" % (names, gz["window"][0], gz["window"][1]))
+    if p:
+        out("     -> the most common zone has %d single sample points, at about %s px from the start of the zone (%d of %d zones)" % (
+            p["count"], ", ".join("%.0f" % o for o in p["offsets"]), p["lines_with_that_count"], p["lines"]))
 
 
 def report_file(path, quiet=False):

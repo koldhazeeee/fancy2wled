@@ -109,6 +109,13 @@ constexpr int kMinOutQ = 19;        // smoothing never ramps faster than 0.15 pi
 constexpr float kDeadZone = 0.02f;  // overshoot (picture widths) ignored before a LED counts as beyond the TV
 constexpr float kDefaultAspect = 9.0f / 16.0f;
 
+// Where the box's zones look along each edge (see docs/PROTOCOL.md, "Where each zone looks"): the first box's six windows across, or the newer box's four
+// per edge with the corner zones on the sides (setting box.layout). It is a process-wide choice that every table built afterwards uses (uvToEntry, tableLinear,
+// tableLoop); the relay sets it before it rebuilds its tables.
+enum BoxGeometry { kGeometryFirst = 0, kGeometryNewer = 1 };
+void setBoxGeometry(int g);   // anything but kGeometryNewer means kGeometryFirst
+int boxGeometry();
+
 // Table entry for a LED at picture position (u, v): (0,0) top-left of the picture, (1,1) bottom-right,
 // positions outside the picture are allowed and snap to the nearest picture edge. aspect = picture height / width.
 // edgeHint: -1 = the nearest edge, otherwise force 0 top / 1 right / 2 bottom / 3 left (a straight run whose side is known).

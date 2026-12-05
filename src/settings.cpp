@@ -226,6 +226,7 @@ static void loadFromFlash() {
   if (s.fps < 20 || s.fps > 60) s.fps = 30;
   s.boxHost = gS("boxHost", "");
   s.boxMirror = gB("boxMir", false);
+  s.boxLayout = gI("boxLay", 0) == 1 ? 1 : 0;
   s.ssid = gS("ssid", "");
   s.pass = gS("pass", "");
   gSaved = s;
@@ -291,6 +292,7 @@ static void prefsWrite(const Settings& s) {
   prefs.putInt("fps", s.fps);
   prefs.putString("boxHost", s.boxHost);
   prefs.putBool("boxMir", s.boxMirror);
+  prefs.putInt("boxLay", s.boxLayout);
   prefs.putString("ssid", s.ssid);
   prefs.putString("pass", s.pass);
 }
@@ -354,6 +356,7 @@ static void buildTable(const Target& t, int idx, fwb::Entry* out, int n) {
 void tableRebuild() {
   Lock l;
   const Settings& s = gSet;
+  fwb::setBoxGeometry(s.boxLayout);             // every generated table below places the zones where this box looks
   for (int i = 0; i < kMaxTargets; i++) {
     const Target& t = s.t[i];
     const int n = (i < s.nTargets) ? t.wCount : 0;
@@ -451,6 +454,7 @@ void settingsToJson(JsonDocument& d) {
   k["fps"] = s.fps;
   d["box"]["host"] = s.boxHost;
   d["box"]["mirror"] = s.boxMirror;
+  d["box"]["layout"] = s.boxLayout == 1 ? "newer" : "first";
   d["relay"]["enabled"] = s.enabled;
   d["relay"]["tvOff"]["mode"] = s.tvMode == 0 ? "nothing" : (s.tvMode == 1 ? "handback" : "off");
   d["relay"]["tvOff"]["seconds"] = s.tvSecs;
@@ -658,6 +662,12 @@ static String applyRequest(Settings& n, JsonVariantConst d, bool persist, bool i
     n.boxHost = h;
   }
   if (!b["mirror"].isNull()) n.boxMirror = b["mirror"].as<bool>();   // the box's picture comes mirrored left to right
+  if (!b["layout"].isNull()) {                                       // where the box's zones look: the first box or the newer one
+    const String lay = b["layout"].as<String>();
+    if (lay == "first") n.boxLayout = 0;
+    else if (lay == "newer") n.boxLayout = 1;
+    else return "box.layout must be first or newer";
+  }
   if (!d["relay"]["enabled"].isNull()) n.enabled = d["relay"]["enabled"].as<bool>();
   JsonVariantConst tv = d["relay"]["tvOff"];
   if (!tv["mode"].isNull()) {

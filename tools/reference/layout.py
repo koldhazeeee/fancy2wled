@@ -20,10 +20,25 @@ DEFAULT_ASPECT = 9.0 / 16.0
 
 
 # Where along its edge each zone looks, as a fraction of the picture width (top, bottom) or height (left, right): the middle of the window the box
-# averages for that zone (measured with tools/sync_probe on 2026-11-04 (a white rectangle growing across a known picture): each zone is an exact average over a window and the windows do not tile the picture evenly).
-POS_ACROSS = [0.0797, 0.2359, 0.3922, 0.5797, 0.7359, 0.8922]      # top and bottom edge, left -> right
-POS_DOWN = [0.0287, 0.3356, 0.6134, 0.9736]                         # left and right edge, top -> bottom
-EDGE_POS = {"top": POS_ACROSS, "bottom": POS_ACROSS, "left": POS_DOWN, "right": POS_DOWN}
+# averages for that zone (measured with tools/sync_probe (a white rectangle growing across a known picture): each zone is an exact average over a window and
+# the windows do not tile the picture evenly). GEOMETRY_FIRST: the first box, six windows across. GEOMETRY_NEWER: the newer box, four windows per edge with its
+# corner zones on the sides (so along the top and bottom they sit at the very ends). Mirrors kPosAcross / kPosDown and setBoxGeometry() in src/core.cpp.
+GEOMETRY_FIRST, GEOMETRY_NEWER = 0, 1
+POS_ACROSS_ALL = ([0.0797, 0.2359, 0.3922, 0.5797, 0.7359, 0.8922],     # top and bottom edge, left -> right
+                  [0.0083, 0.2346, 0.4065, 0.5938, 0.7664, 0.9917])
+POS_DOWN_ALL = ([0.0287, 0.3356, 0.6134, 0.9736],                        # left and right edge, top -> bottom
+                [0.1111, 0.3574, 0.6352, 0.8889])
+EDGE_POS = {}
+
+
+def set_box_geometry(g):
+    """Choose where the zones look for every table built afterwards: GEOMETRY_FIRST (anything else) or GEOMETRY_NEWER."""
+    k = GEOMETRY_NEWER if g == GEOMETRY_NEWER else GEOMETRY_FIRST
+    EDGE_POS.update({"top": POS_ACROSS_ALL[k], "bottom": POS_ACROSS_ALL[k], "left": POS_DOWN_ALL[k], "right": POS_DOWN_ALL[k]})
+    return k
+
+
+set_box_geometry(GEOMETRY_FIRST)
 
 
 def _interp(edge, t):

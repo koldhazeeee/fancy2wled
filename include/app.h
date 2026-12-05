@@ -105,6 +105,7 @@ struct Settings {
   // network
   String boxHost;                      // only accept the broadcast from this IP ("" = anyone)
   bool boxMirror = false;              // the box sends its picture mirrored left to right: swap it back before anything uses it
+  int boxLayout = 0;                   // where the box's zones look: 0 the first box (six windows across), 1 the newer box (four per edge); fwb::BoxGeometry
   String ssid, pass;
 };
 

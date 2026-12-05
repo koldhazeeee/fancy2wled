@@ -291,17 +291,27 @@ static const uint8_t* edgeZones(Edge e, int* k) {
 static inline int roundHalfUp(float x) { return (int)floorf(x + 0.5f); }
 
 // Where along its edge each zone looks, as a fraction of the picture width (top, bottom) or height (left, right): the middle of the window the box averages
-// for that zone. The Sync Box does not cut the picture into an even 6 x 4 grid: measured with tools/sync_probe on 2026-11-04 (a white rectangle growing across a known picture): each zone is an exact average over a window and the windows do not tile the picture evenly. Across, six
-// windows 300 px wide of 1920 (x 0-300, 300-600, 600-900, 960-1260, 1260-1560, 1560-1860); down, the top and bottom zones average a thin band at the screen
-// edge (60 px of 1080), the middle rows y 240-480 and 540-780, and the left / right zones a 60 px strip. See docs/PROTOCOL.md.
-static const float kPosAcross[6] = {0.0797f, 0.2359f, 0.3922f, 0.5797f, 0.7359f, 0.8922f};   // top and bottom edge, left -> right
-static const float kPosDown[4] = {0.0287f, 0.3356f, 0.6134f, 0.9736f};                        // left and right edge, top -> bottom
+// for that zone, measured with tools/sync_probe (a white rectangle growing across a known picture: each zone is an exact average over a window). See docs/PROTOCOL.md.
+// The first box (kGeometryFirst) does not cut the picture into an even 6 x 4 grid: across, six windows 300 px wide of 1920 (x 0-300, 300-600, 600-900, 960-1260,
+// 1260-1560, 1560-1860); down, the top and bottom zones average a thin band at the screen edge (60 px of 1080), the middle rows y 240-480 and 540-780, and the left /
+// right zones a 60 px strip.
+// The newer box (kGeometryNewer) has four windows along each edge: the top / bottom zones 1-4 (19-22) at x 300-600, 600-960, 960-1320, 1320-1620 in a thin band at the
+// screen edge, and the side zones a thin strip at the screen edge (within 32 px) at y 0-240, 240-535, 535-835, 840-1080. Its corner zones 0, 5, 18, 23 belong to the
+// sides, so along the top and bottom they sit at the very ends. Same zone order, in screen order once a mirrored box is swapped back (box.mirror).
+static const float kPosAcross[2][6] = {{0.0797f, 0.2359f, 0.3922f, 0.5797f, 0.7359f, 0.8922f},     // top and bottom edge, left -> right
+                                       {0.0083f, 0.2346f, 0.4065f, 0.5938f, 0.7664f, 0.9917f}};
+static const float kPosDown[2][4] = {{0.0287f, 0.3356f, 0.6134f, 0.9736f},                           // left and right edge, top -> bottom
+                                     {0.1111f, 0.3574f, 0.6352f, 0.8889f}};
+static int gGeometry = kGeometryFirst;
+
+void setBoxGeometry(int g) { gGeometry = (g == kGeometryNewer) ? kGeometryNewer : kGeometryFirst; }
+int boxGeometry() { return gGeometry; }
 
 // A LED at t along its edge blends the two zones either side of it (before the first / after the last zone it holds that zone). d is filled in by the caller.
 static Entry interp(Edge e, float t) {
   int k;
   const uint8_t* z = edgeZones(e, &k);
-  const float* p = (e == TOP || e == BOTTOM) ? kPosAcross : kPosDown;
+  const float* p = (e == TOP || e == BOTTOM) ? kPosAcross[gGeometry] : kPosDown[gGeometry];
   if (t <= p[0]) return Entry{z[0], z[1], 0, 0};
   if (t >= p[k - 1]) return Entry{z[k - 1], z[k - 1], 0, 0};
   int j0 = 0;

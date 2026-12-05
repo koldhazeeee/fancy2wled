@@ -234,7 +234,7 @@ picture and *Motion smoothing* can do the smoothing in one place. If you keep th
 
 **"Sync Box: nothing yet".** The box broadcasts to the local subnet. The relay must be on the same Wi-Fi *and* the same
 subnet/VLAN. Broadcasts do not cross routers, and some access points / "client isolation" / "multicast-to-unicast" settings
-drop them. Test with another computer on the same Wi-Fi: `python tools/sim_box.py --target <relay IP>` sends fake frames
+drop them. On a newer box, **Wi-Fi UDP** must be on in its app (without it the box broadcasts nothing). Test with another computer on the same Wi-Fi: `python tools/sim_box.py --target <relay IP>` sends fake frames
 straight to the relay so you can tell a network problem from a box problem.
 
 **WLED does not change.** In WLED: *Config -> Sync Interfaces -> Receive UDP realtime* must be on (it is by default; DDP
@@ -243,6 +243,10 @@ needs it). Make sure no other software is streaming to the same WLED. Check **Ch
 **Colours look different from the TV.** That is the box: its output is strongly non-linear (dark scenes go fully black,
 white tops out near 200/255, green is yellowish). The relay copies it so your WLED matches what the box's own strip would
 show. See [PROTOCOL.md](docs/PROTOCOL.md) and use the Look sliders to taste.
+
+**The lights follow the wrong part of the picture (newer box).** A newer box looks at four windows per edge instead of six across: choose
+**Box zones: Newer Sync Box** on the setup page (Status, next to *Mirror the picture left/right*). If left and right are swapped, tick *Mirror*. Keep the
+box's own *LED Strip Position* at whatever makes its own strip correct, and its *Aspect* on *Auto* (see [PROTOCOL.md](docs/PROTOCOL.md)).
 
 **The phone page says the connection is not private.** (Only in the `atoms3-phonecal` build.) Expected: the relay makes its own HTTPS certificate
 (browsers only allow camera access on HTTPS). Continue anyway; it never leaves your network.

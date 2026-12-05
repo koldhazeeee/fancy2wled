@@ -61,6 +61,7 @@ input[type=range].wide{width:100%}
   <div id="statTxt" class="small mut"></div>
   <div id="boxLock" class="small"><span id="boxLockTxt" class="mut"></span> <button id="boxLockOn" class="sec hidden">Only accept this box</button><button id="boxLockOff" class="sec hidden">Accept any box</button></div>
   <div class="small"><label for="boxMir"><input id="boxMir" type="checkbox"> Mirror the picture left/right</label> <span class="mut">(for a box that sends the left side of the screen as the right)</span></div>
+  <div class="small"><label for="boxLay">Box zones</label> <select id="boxLay"><option value="first">First Sync Box: six windows across</option><option value="newer">Newer Sync Box: four windows per edge</option></select> <span class="mut">(where the box looks on the screen; the newer box's corner zones sit on the sides)</span></div>
   <div id="boxMoved" class="small hidden"><span id="boxMovedTxt" class="warn"></span> <button id="boxMovedUse" class="sec"></button></div>
   <div id="boxLockMsg" class="small mut" aria-live="polite"></div>
   <details id="netBox" class="small"><summary>Network and Sync Box</summary>
@@ -539,8 +540,19 @@ input[type=range].wide{width:100%}
   if(window.IntersectionObserver)new IntersectionObserver(function(en){mapVisible=en[0].isIntersecting;}).observe($('mapCard'));
   /* Where each zone looks (measured, see docs/PROTOCOL.md), in pixels of a 1920 x 1080 picture: the same windows as the board's layout maths. */
   var ZX=[[0,300],[300,600],[600,900],[960,1260],[1260,1560],[1560,1860]],ZY=[[0,60],[240,480],[540,780],[1020,1080]];
+  /* The newer Sync Box (box.layout "newer"): four windows per edge, its corner zones on the sides. The side strips are drawn 40 px wide (really about 32) so they can be
+     clicked; its interior zones each average a full-height column (13-16 are copies of 7-10), drawn here as two rows inside their columns so each can be told apart. */
+  var NX=[[300,600],[600,960],[960,1320],[1320,1620]],NY=[[0,240],[240,535],[535,835],[840,1080]],NIX=[[45,540],[545,962],[962,1380],[1385,1875]],NIY=[[80,520],[560,1000]];
   function zoneBox(z){                      // [x, y, width, height]
-    var r=(z/6)|0,c=z%6,y0=ZY[r][0],h=ZY[r][1]-ZY[r][0];
+    var r=(z/6)|0,c=z%6;
+    if(cfg&&cfg.box&&cfg.box.layout==='newer'){
+      if(c===0)return[0,NY[r][0],40,NY[r][1]-NY[r][0]];
+      if(c===5)return[1880,NY[r][0],40,NY[r][1]-NY[r][0]];
+      if(r===0)return[NX[c-1][0],0,NX[c-1][1]-NX[c-1][0],55];
+      if(r===3)return[NX[c-1][0],1025,NX[c-1][1]-NX[c-1][0],55];
+      return[NIX[c-1][0],NIY[r-1][0],NIX[c-1][1]-NIX[c-1][0],NIY[r-1][1]-NIY[r-1][0]];
+    }
+    var y0=ZY[r][0],h=ZY[r][1]-ZY[r][0];
     if((r===1||r===2)&&c===0)return[0,y0,60,h];          // the left and right zones of the middle rows are 60 px strips at the screen edge
     if((r===1||r===2)&&c===5)return[1860,y0,60,h];
     return[ZX[c][0],y0,ZX[c][1]-ZX[c][0],h];
@@ -636,6 +648,15 @@ input[type=range].wide{width:100%}
     var on=this.checked;$('boxLockMsg').textContent='';
     try{await j('/api/config',{box:{mirror:on}});$('boxLockMsg').textContent=on?'The picture is now mirrored left/right.':'The picture is no longer mirrored.';}
     catch(e){this.checked=!on;$('boxLockMsg').textContent=e.message;}
+  };
+  $('boxLay').onchange=async function(){
+    var v=this.value,old=v==='newer'?'first':'newer';$('boxLockMsg').textContent='';
+    try{await j('/api/config',{box:{layout:v}});
+      if(cfg){cfg.box=cfg.box||{};cfg.box.layout=v;}
+      try{var c2=await j('/api/config');usage=(c2.targets||[]).map(function(t){return t.usage||[];});}catch(e2){}   /* the board's picture map moved with the zones */
+      if(dirty)scheduleUsage();drawMap();
+      $('boxLockMsg').textContent=v==='newer'?"The lights now use the newer box's zone positions.":"The lights now use the first box's zone positions.";}
+    catch(e){this.value=old;$('boxLockMsg').textContent=e.message;}
   };
   /* The box's Speed of Diffusion as the board measures it from the picture changes (box.speed in the status). It is advice only: nothing the board does depends on it. */
   var seenSpeed=null,seenFps=[];                     /* seenFps: the refresh rate each target's WLED reports (status, lat.fps) */
@@ -859,7 +880,7 @@ input[type=range].wide{width:100%}
     var L=T.layout;$('lPlace').value=placeFromCfg(L);$('lSgMode').value=L.single||'average';$('lSgZones').value=L.zones||'all';$('lSide').value=L.led0Right?1:0;
     $('tvFirst').value=L.spanFirst>=0?L.spanFirst+W.start:'';$('tvLast').value=L.spanLast>=0?L.spanLast+W.start:'';
     $('lCorner').value=L.corner;$('lDir').value=L.ccw?1:0;for(var i=0;i<4;i++)$('lS'+i).value=L.sides[i]>0?L.sides[i]:'';$('lShift').value=L.shift;
-    $('boxMir').checked=!!(c.box&&c.box.mirror);
+    $('boxMir').checked=!!(c.box&&c.box.mirror);$('boxLay').value=(c.box&&c.box.layout)==='newer'?'newer':'first';
     var TV=(c.relay&&c.relay.tvOff)||{};$('tvMode').value=TV.mode||'handback';$('tvSecs').value=TV.seconds||15;
     $('kBri').value=c.look.brightness;$('kGam').value=c.look.gamma;$('kSat').value=c.look.saturation;$('kSmo').value=c.look.smoothing;$('kOut').value=c.look.smoothOut==null?100:c.look.smoothOut;$('kBoost').value=Math.round(100*(c.look.boost||0));$('kMot').value=c.look.motion==null?0:c.look.motion;$('kBsp').value=c.look.boxSpeed==null?40:c.look.boxSpeed;$('kBcut').value=c.look.blackCut||0;$('kDead').value=c.look.deadband||0;$('kDith').checked=!!c.look.dither;$('kFps').value=String(c.look.fps||30);$('kAdp').value=c.look.adaptive||0;$('kSnap').checked=!!c.look.snapCuts;$('kPred').checked=!!c.look.predict;$('kFade').value=c.look.fadeMs||0;$('kLvl').value=c.look.levels||'sent';$('kFlash').value=c.look.flashLimit||0;$('kTmp').value=c.look.temperature||0;$('kVib').value=c.look.vibrance||0;
     $('lPlace').querySelector('option[value=table]').disabled=!L.hasTable;

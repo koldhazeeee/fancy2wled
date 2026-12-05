@@ -67,7 +67,9 @@ ol{padding-left:1.2rem}li{margin:.3rem 0}
     if(!r.ok)throw new Error(d.error||('HTTP '+r.status));return d;
   }
   var api={
-    prepare:async function(){var d=await j('/api/cal/begin',{target:TARGET});return{total:d.total};},
+    prepare:async function(){
+      try{var c=await j('/api/config');FWB.setBoxGeometry(c&&c.box&&c.box.layout);}catch(e){}   /* the table must place the zones where this box looks */
+      var d=await j('/api/cal/begin',{target:TARGET});return{total:d.total};},
     restore:async function(){try{await j('/api/cal/end',{});}catch(e){}},
     release:async function(){},
     led:function(s,c){return j('/api/cal/led',{start:s,count:c});},

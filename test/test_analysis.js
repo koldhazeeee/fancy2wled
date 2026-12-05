@@ -23,7 +23,9 @@ const sameEntry = (a, b) => entryDiff(a, b) <= 0.012 && Math.abs(a[3] - b[3]) <=
   let uv = 0, lin = 0, loop = 0, app = 0;
   for (const ln of lines) {
     const p = ln.split(' ');
-    if (p[0] === 'UV') {
+    if (p[0] === 'GEOMETRY') {
+      A.setBoxGeometry(+p[1]);
+    } else if (p[0] === 'UV') {
       const e = A.uvToEntry(+p[1], +p[2]), w = p[3].split(',').map(Number);
       check('uv ' + p[1] + ',' + p[2] + ' got ' + e + ' want ' + w, sameEntry(e, w)); uv++;
     } else if (p[0] === 'LINEAR') {

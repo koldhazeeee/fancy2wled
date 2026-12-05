@@ -180,6 +180,10 @@ function createDevice(opts) {
             if (!ok) return json(res, 400, { error: 'The Sync Box address must be an IP address like 192.168.1.10 (or empty to accept any box)' });
             state.cfg.box.host = h;
           }
+          if (d.box && d.box.layout !== undefined) {          // like the board: where the box's zones look
+            if (d.box.layout !== 'first' && d.box.layout !== 'newer') return json(res, 400, { error: 'box.layout must be first or newer' });
+            state.cfg.box.layout = d.box.layout;
+          }
           if (d.ota && !d.preview) {      // the same rules as the board: a first password is free, a change needs the current one, no switching on without one
             const o = d.ota;
             if (o.pass !== undefined) {

@@ -136,6 +136,26 @@ def main():
     e = layout.table_loop(142, "bottom-right", "counterclockwise", (46, 25, 46, 25), 0, (16, 9))
     lines.append("LOOP 142 2 1 46,25,46,25 0 16 9 %s" % ent(e))
 
+    # --- the newer box's zone positions (box.layout "newer"): the same lines with GEOMETRY 1 in force, then back to the first box ----
+    layout.set_box_geometry(layout.GEOMETRY_NEWER)
+    lines.append("GEOMETRY 1")
+    for u, v in pts[::3]:
+        if 0 < u < 1 and 0 < v < 1:
+            d = sorted((v, 1 - v, u, 1 - u))
+            if d[1] - d[0] < 1e-3:
+                continue
+        lines.append("UV %.6f %.6f %d,%d,%d,%d" % ((u, v) + tuple(layout.uv_to_entry(u, v))))
+    for count, side, span, edge in [(150, "left", None, "top"), (210, "left", (91, 174), "top"), (210, "right", (40, 130), "bottom"),
+                                    (180, "left", (30, 120), "left"), (180, "right", (50, 140), "right"), (6, "left", None, "top")]:
+        e = layout.table_linear(count, side, span, edge=edge)
+        lines.append("LINEAR %d %d %d %d %d %s" % (count, side == "right", span[0] if span else -1, span[1] if span else -1, edges.index(edge), ent(e)))
+    for count, corner, direction in [(142, "top-left", "clockwise"), (215, "bottom-right", "counterclockwise"), (60, "top-right", "clockwise")]:
+        e = layout.table_loop(count, corner, direction, None, 0, (16, 9))
+        lines.append("LOOP %d %d %d auto 0 16 9 %s" % (count, ["top-left", "top-right", "bottom-right", "bottom-left"].index(corner),
+                                                         direction == "counterclockwise", ent(e)))
+    layout.set_box_geometry(layout.GEOMETRY_FIRST)
+    lines.append("GEOMETRY 0")
+
     # --- which zones a target follows (the picture map) ---------------------------------
     for count, side, span, edge in [(150, "left", None, "top"), (210, "left", (82, 172), "top"), (266, "left", None, "right"), (100, "right", (20, 80), "bottom"),
                                     (180, "left", (30, 120), "left"), (7, "left", None, "top")]:

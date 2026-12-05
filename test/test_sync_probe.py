@@ -185,6 +185,26 @@ def run_simulation():
     check("an area-averaging box is described as ramps over about a zone width", len(gx) >= 20 and all(g["kind"] == "ramp" and 250 <= g["window"][1] - g["window"][0] <= 340 for g in gx.values()),
           {z: (g["kind"], g["window"]) for z, g in list(gx.items())[:3]})
 
+    # pictures with black bars: the same growing rectangle inside a letterbox / pillarbox area
+    bplan = planmod.build_plan(["bars"], quick=True)
+    check("plan: the bars suite is not in the default plan", not any(s["suite"] == "bars" for s in plan))
+    check("plan: bars ids are unique", len(set(s["id"] for s in bplan if s["id"] != "gap")) == len([s for s in bplan if s["id"] != "gap"]))
+    data = simulate(bplan, xs=tuple(range(0, 320, 20)), ys=tuple(range(0, 270, 30)))
+    rep = analyze.analyse(analyze.Run(data))
+    bars = rep["bars"]
+    check("bars: all four area/axis runs are analysed", sorted(bars) == ["lb-x", "lb-y", "pb-x", "pb-y"], sorted(bars))
+    g = bars.get("lb-x", {}).get("geometry", {})
+    w1 = (g.get(1) or {}).get("window")
+    check("bars: letterbox, zone 1 averages about x 320-640", w1 and abs(w1[0] - 320) <= 30 and abs(w1[1] - 620) <= 40, w1)
+    g = bars.get("pb-x", {}).get("geometry", {})
+    w0 = (g.get(0) or {}).get("window")
+    check("bars: pillarbox, zone 0 only changes inside the picture area (x >= 240)", w0 and w0[0] >= 230, w0)
+    b = bars.get("lb-y", {}).get("base") or []
+    check("bars: the grey area level is recorded per zone", len(b) == 24 and max(b) > 100, b)
+    lines = []
+    analyze.print_report(rep, out=lines.append)
+    check("bars: the report has its section", any("WITH BLACK BARS" in ln for ln in lines))
+
     # a longer delay is found too
     data = simulate(plan, latency=0.35)
     rep = analyze.analyse(analyze.Run(data))

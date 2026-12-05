@@ -876,6 +876,15 @@ async function cdp(wsUrl) {
       const zonesOf = t => p.ev("JSON.stringify([...new Set(Array.from(document.querySelectorAll('#mapSvg rect[data-t=\"" + t + "\"]')).map(r => +r.getAttribute('data-z')))].sort((a,b)=>a-b))");
       const alphaOf = (t, z) => p.ev("+document.querySelector('#mapSvg rect[data-t=\"" + t + "\"][data-z=\"" + z + "\"]').getAttribute('fill-opacity')");
       check('map: all 24 zones are drawn', (await p.ev("document.querySelectorAll('#mapSvg g[data-zone]').length")) === 24);
+      // the zone windows follow the Box zones setting: the first box has zone 0 on the top row, the newer box on the left side
+      const box0 = () => p.ev("(function(){var r=document.querySelector('#mapSvg g[data-zone=\"0\"] rect');return [+r.getAttribute('width'),+r.getAttribute('height')];})()");
+      const first0 = await box0();
+      check('map: first box, zone 0 is a wide window on the top row', first0[0] > first0[1], JSON.stringify(first0));
+      await p.ev("var s=document.getElementById('boxLay');s.value='newer';s.dispatchEvent(new Event('change'));1"); await sleep(600);
+      const newer0 = await box0();
+      check('map: Box zones newer is saved and zone 0 becomes a tall strip on the left side', dev.state.cfg.box.layout === 'newer' && newer0[1] > newer0[0] * 3, JSON.stringify(newer0) + ' ' + dev.state.cfg.box.layout);
+      await p.ev("var s=document.getElementById('boxLay');s.value='first';s.dispatchEvent(new Event('change'));1"); await sleep(600);
+      check('map: and back to the first box', dev.state.cfg.box.layout === 'first' && JSON.stringify(await box0()) === JSON.stringify(first0));
       // clicking a zone lights its LEDs on the strips
       const clickZone = z => p.ev("document.querySelector('#mapSvg g[data-zone=\"" + z + "\"]').dispatchEvent(new MouseEvent('click',{bubbles:true})); 1");
       dev.state.zoneMark = null;

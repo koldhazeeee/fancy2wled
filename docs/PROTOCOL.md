@@ -11,7 +11,10 @@ between firmware versions; if your box behaves differently, please open an issue
 * No pairing, registration, authentication or encryption is needed to receive it: any host on the same layer-2 network
   can listen. (It therefore does not cross VLANs or routers, and some access points drop broadcast frames between
   clients - see *Troubleshooting* in the README.)
-* The box also sends a Tuya discovery announcement to `255.255.255.255:6667`; that is unrelated.
+* The first box also sends a Tuya discovery announcement to `255.255.255.255:6667`; that is unrelated. The newer box sent nothing but the sync stream
+  (none in 3 + 34 minutes of listening).
+* The newer box only broadcasts while **Wi-Fi UDP** is on in its app. Off stops the broadcast completely; on brings it back within seconds. The
+  *Wireless Sync Channel* (CH1-CH3) changes nothing that can be seen in the broadcast.
 
 ## Frame
 
@@ -77,6 +80,13 @@ top->bottom 0,6,12,18.
 A newer box sends the columns mirrored: the right of the screen arrives in column 0. The setup page's *Mirror the picture
 left/right* (`box.mirror`) swaps them back as each frame arrives, before anything else uses it.
 
+On the newer box this is its app's **LED Strip Position**. *Left to Right* (the default) sends the border mirrored: the top and bottom rows reversed and the
+two side columns swapped (zones 0, 6, 12, 18 are the right edge of the screen). *Right to Left* sends them in screen order. The interior zones (7-10, 13-16) are
+in screen order either way. The same setting also sets which way the box's **own** strip runs, so choose it for that strip (if its colours appear on the wrong
+side of the TV, it is the wrong one), and then tick *Mirror* in the relay if the broadcast arrives mirrored (with *Left to Right*).
+
+The newer box's interior zones 13-16 are always exact copies of 7-10 (every frame; on the first box 0.2 % of frames).
+
 Each zone behaves like an *area average* of its region (a small bright square gives the same response anywhere inside
 the zone), but the regions overlap their neighbours a little - a bright block exactly filling one tile also leaks into
 the next zone.
@@ -121,6 +131,34 @@ little above the middle of the picture. The relay places each zone at the middle
 are good to about 3-6 pixels; the picture was scaled up to 4K by the laptop's graphics driver on the way in, so they are positions on the picture, not
 input pixels.
 
+### The newer box
+
+The newer box looks at the screen differently: **four windows along each edge**, and its corner zones belong to the sides, not to the top and bottom.
+Measured the same way (RGB 4:4:4 full range, 3840 x 2160, the box's Aspect on *Auto*, *LED Strip Position* *Right to Left* so the zones are in screen
+order; with *Left to Right* swap left and right). Positions are good to about 16 px across and 12 px down:
+
+| Zones | Window (pixels of 1920 x 1080) |
+|---|---|
+| 1-4 (top) | a thin band at the top edge (about y 0-55); x 300-600, 600-960, 960-1320, 1320-1620 |
+| 19-22 (bottom) | a thin band at the bottom edge (about y 1035-1080); the same four x windows |
+| 0, 6, 12, 18 (left) | a thin strip at the left edge (within 32 px); y 0-240, 240-535, 535-835, 840-1080 |
+| 5, 11, 17, 23 (right) | the same at the right edge |
+| 7 / 13, 8 + 9 / 14 + 15, 10 / 16 (interior) | three columns the full height: x 5-540, 545-1380 (8 and 9 are identical), 1385-1915 |
+
+Nothing covers the top and bottom edges within 300 px of the corners; there the nearest windows are the side strips. Choose **Box zones: Newer Sync Box** on
+the setup page (`box.layout` = `newer`) so the relay places the zones at these positions (the second set of `kPosAcross` / `kPosDown` in `src/core.cpp`);
+along the top and bottom edges the corner zones then sit at the very ends.
+
+**Aspect** in the newer box's app moves the windows:
+
+* *Auto* finds **letterbox** bars (a 2.39:1 film with black bars at the top and bottom): the top and bottom bands move to just inside the picture, the corner side
+  windows are cut to the picture and the middle side windows stay. On a full-screen picture it is the same as *Full*.
+* *Full* never looks for bars: on a letterboxed film the top and bottom zones read 0 (they look at the bars).
+* *Wide* always assumes a 2.39:1 film: the top and bottom bands sit at about y 170-240 and 840-910 even when the picture fills the screen.
+* None of them finds **pillarbox** bars (4:3 between black bars at the sides): the eight side zones keep looking at the screen edge and read 0.
+
+So *Auto* is the setting to use. (`tools/sync_probe` has a `bars` suite for this test.)
+
 ## Colour processing in the box
 
 The numbers in this section come from real video (a streaming source). A controlled test with a PC as the source (`tools/sync_probe`, SDR, RGB 4:4:4)
@@ -143,6 +181,28 @@ What comes out is not the raw picture:
   pairs of consecutive same-direction changes in a 60 s capture: the ratio `d[n+1] / d[n]` peaks sharply at 0.6 (median 0.59), which is
   what a first-order filter gives while its input is constant. Undoing it needs only the previous frame:
   `target = y + 1.5 * (y - previous y)`; see [LATENCY.md](LATENCY.md).
+
+### The newer box
+
+Measured with `tools/sync_probe` (RGB 4:4:4 full range, 8 bits; Speed of Diffusion 100 %, Saturation Medium, colour parameters 0, Ambient Backlight Off,
+main brightness 100 %). The newer box broadcasts what it sends to its own strip, after all of its own settings, not the raw picture:
+
+* **Levels:** `out = (in - 18) x 1.16`, clipped at 252, and everything up to 32 reads **0** (the first lit level seen: 48 -> 35). It stretches 18-235 to
+  0-252 whatever the input range, so full-range white (255) and limited-range white (235) both read 252, and dark detail below about 12 % is lost.
+  Measured: 48 -> 35, 64 -> 53, 96 -> 91, 128 -> 128, 160 -> 165, 192 -> 201, 224 -> 239, 235 and up -> 252. (The first box: `in - 26..28`.) The relay's
+  *Box levels* setting is made for the first box.
+* **Colours** are not passed through at Saturation Medium: full red reads 216, full blue 213, full green `(42, 173, 0)`; yellow and magenta read about
+  `(110, 106, 0)` / `(110, 0, 106)`, cyan `(49, 129, 125)`, half-saturated red `(255, 128, 128)` reads `(173, 105, 105)`. Not fitted to a formula.
+* **Main brightness** in the app multiplies every value (75 % x 0.74, 50 % x 0.50, 30 % x 0.28, 20 % x 0.20, 10 % x 0.085; at 1 % every zone is 0, which
+  looks like a switched-off TV to the relay). On the first box it changed nothing.
+* **Saturation** Low roughly halves the saturation and High raises it by 1.2-1.5 times, keeping the brightest channel.
+* **Colour parameters** (R, G, B, W, -10 to +10 %): +10 % R changes only zones where red is the largest channel, `R = max(G,B) + 2.4 (R - max(G,B))`;
+  -10 % R sets R to `min(G,B)` there. +10 % W adds `min(R,G,B)` to every channel, -10 % W subtracts it.
+* **Ambient Backlight Always** lifts every zone to a floor of white, `out = in + max(0, F - min(R,G,B))`: F = 76 at ambient 30 %, 25 at 10 % (main
+  brightness 100 %), 2 at 30 % with main brightness 20 %. Then no zone is ever 0, so the relay's TV-off detection cannot work. *Mixed* and *Off* change
+  nothing.
+* **Speed of Diffusion** 100 % sends a change in one packet, as on the first box. The box makes about 22 new pictures a second (the first box about 10);
+  from the picture on the laptop to the packet took about 160-230 ms, Wi-Fi included.
 
 The relay copies these values as they are, so the WLED strip mimics what the box's own strip would show. The
 brightness / gamma / saturation settings are there if you prefer something closer to the screen.
