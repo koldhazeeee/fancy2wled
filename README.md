@@ -308,7 +308,8 @@ python test/test_smoothness.py                # the timing figures in docs/LATEN
 python test/test_sync_probe.py                # the Sync Box probe's analysis against a simulated box
 ```
 
-The end-to-end test on a board streams to stand-in lights on your computer. It changes the board's settings, restarts it, and puts the settings back.
+The end-to-end test streams to stand-in lights on your computer, one of them on port 80 (on Linux, allow that first:
+`sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80`). On a board it also changes the board's settings, restarts it, and puts the settings back.
 
 **The firmware.** On Windows, install the Visual Studio Build Tools (C++ workload), Python, then `espup install --targets esp32s3 --std`,
 `cargo install ldproxy` and `cargo install espflash`, and run:

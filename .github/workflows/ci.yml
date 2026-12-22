@@ -57,6 +57,8 @@ jobs:
       - name: End-to-end test against the PC server
         run: |
           cargo build --locked -p fwb-host -p fwb-e2e
+          # the stand-in WLED answers on port 80, which Linux keeps for root unless told otherwise
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80
           ./target/debug/fwb-host --port 8080 > fwb-host.log 2>&1 &
           for i in $(seq 30); do curl -sf -o /dev/null http://127.0.0.1:8080/api/status && break; sleep 1; done
           ./target/debug/fwb-e2e 127.0.0.1:8080 || { tail -n 100 fwb-host.log; exit 1; }
