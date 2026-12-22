@@ -14,6 +14,7 @@ pub mod ident;
 pub mod image;
 pub mod keys;
 pub mod layout;
+pub mod look;
 pub mod mix;
 mod num;
 pub mod single;

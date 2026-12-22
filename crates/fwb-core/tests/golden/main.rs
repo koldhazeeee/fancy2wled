@@ -9,6 +9,7 @@
 
 mod frames;
 mod layouts;
+mod looks;
 mod mixing;
 
 use fwb_core::layout::Geometry;
