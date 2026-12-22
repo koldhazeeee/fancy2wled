@@ -75,8 +75,8 @@ the run is kept in `target/e2e/`.
 | 39 | Update over Wi-Fi: password, lockout, bad files, rollback | auto + hand | automatic part passes | |
 | 40 | Reboot, factory reset, reset reason | auto + hand | automatic part passes | |
 | **Upgrade** | | | | |
-| 41 | C++ -> Rust over Wi-Fi keeps every setting | auto | stage 3 | |
-| 42 | Rust -> C++ keeps every setting | auto | stage 3 | |
+| 41 | C++ -> Rust over Wi-Fi keeps every setting | hand (needs the update password) | pass | first firmware |
+| 42 | Rust -> C++ keeps every setting | hand (needs the update password) | pass | first firmware |
 
 The C++ column is from firmware 0.5.4 on the board. Every section of the test has passed, though not all in one single
 run: mistakes in the test itself were fixed and the affected sections run again.
@@ -88,6 +88,8 @@ run: mistakes in the test itself were fixed and the affected sections run again.
 - **38**: status LED colour while relaying, paused and waiting; tap the button (pause and resume); hold 8 s (reset).
 - **39**: upload a real image through the setup page; upload a file that is not firmware.
 - **40**: factory reset from the setup page.
+- **41**, **42**: upload the Rust image from the C++ setup page, wait a minute, upload the C++ image from the Rust page;
+  compare the settings and the export with those from before.
 
-RGBW output (part of 7) cannot be switched on through the web API, so it is checked by the core tests only. The upgrade
-checks (41 and 42) arrive with the first Rust firmware (stage 3).
+RGBW output (part of 7) cannot be switched on through the web API, so it is checked by the core tests only. Rows 41 and
+42 were checked with the first Rust firmware, which has no lights yet; repeat them with each release.

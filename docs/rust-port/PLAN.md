@@ -57,6 +57,9 @@ own C++-era bootloader (ESP-IDF 4.4):
 - a restart before it confirmed itself brought the C++ firmware back by itself;
 - wrote nothing to the settings area: every entry in it was byte-for-byte the same afterwards.
 
+Then through the setup page, as a user would do it: the Rust image uploaded from the C++ firmware, and the C++ image
+uploaded back from the Rust one. The settings and the stored calibration afterwards were the same as before.
+
 Two compatibility rules it has to keep: the image header says DIO, 80 MHz, 8 MB (the bootloader takes these from the
 application), and `EspDefaultNvsPartition::take_with(false)`, never `take()`, which erases every setting if it decides
 the partition is full or newer.
@@ -84,7 +87,7 @@ red/blue markers never used the camera and stay.
 | 0 | Workspace, strict lints, CI job | format, lint and tests pass | done |
 | 1 | Core: frame decoding and DDP headers | golden vectors pass | done |
 | 2 | End-to-end test, run against the **C++** firmware | every row of [FEATURES.md](FEATURES.md) passes, or is a written manual step | done |
-| 3 | Smallest Rust firmware on the board: joins Wi-Fi from the stored settings, answers `/api/status` | uploaded through the C++ setup page, then C++ uploaded back through it; settings unchanged | works over USB; the two page uploads to do |
+| 3 | Smallest Rust firmware on the board: joins Wi-Fi from the stored settings, answers `/api/status` | uploaded through the C++ setup page, then C++ uploaded back through it; settings unchanged | done |
 | 4 | Core: layouts, colour pipeline, timing stages, helpers | every golden vector kind passes | |
 | 5 | Settings: model, flash keys, validation, config, export and import | the configuration tests pass on the PC | |
 | 6 | Relay: WLED and Govee outputs, TV off, fades, test pattern, markers, finder | the relay tests pass on the PC | |
