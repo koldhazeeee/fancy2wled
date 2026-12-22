@@ -1,0 +1,18 @@
+[package]
+name = "fwb-e2e"
+description = "Black-box end-to-end test of a Fancy2WLED relay"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+fwb-core = { path = "../fwb-core" }
+serde_json = "1.0"
+# plain HTTP only: the relay has no HTTPS in the Rust port
+ureq = { version = "3.6", default-features = false }
+
+[lints]
+workspace = true

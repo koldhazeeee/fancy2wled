@@ -45,6 +45,14 @@ rebuilt, and reading the old settings would be the biggest risk. `fwb-core` is `
 
 **Commits.** One per step on `rust`, and only with `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` green.
 
+## Found while testing the C++ firmware
+
+- A normal save made while the setup page's live preview is on (*Pause*, *Save and connect* for MQTT) saves the preview
+  too. Home Assistant and the button do not. To decide before stage 5: copy that, or save only what was asked.
+- After many restarts while streaming, the board's remembered state of a Govee light was the stream's own (on, full)
+  instead of what the light was before, so it stayed on when streaming stopped. The cause is not established; stage 6
+  should make the record survive a restart at any moment.
+
 ## Removed with the phone calibration
 
 `/calibrate`, `/screen`, `analysis.js`, `calibration.js`, `/api/screen`, `/api/cal/screen`, `/api/map`, the HTTPS server
@@ -59,7 +67,7 @@ red/blue markers never used the camera and stay.
 |---|---|---|---|
 | 0 | Workspace, strict lints, CI job | format, lint and tests pass | done |
 | 1 | Core: frame decoding and DDP headers | golden vectors pass | done |
-| 2 | End-to-end test, run against the **C++** firmware | every row of [FEATURES.md](FEATURES.md) passes, or is a written manual step | next |
+| 2 | End-to-end test, run against the **C++** firmware | every row of [FEATURES.md](FEATURES.md) passes, or is a written manual step | done |
 | 3 | Smallest Rust firmware on the board: joins Wi-Fi from the stored settings, answers `/api/status` | uploaded through the C++ setup page, then C++ uploaded back through it; settings unchanged | |
 | 4 | Core: layouts, colour pipeline, timing stages, helpers | every golden vector kind passes | |
 | 5 | Settings: model, flash keys, validation, config, export and import | the configuration tests pass on the PC | |
