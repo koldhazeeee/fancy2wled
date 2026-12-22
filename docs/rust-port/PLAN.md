@@ -223,10 +223,13 @@ Done so far:
   `tools/package_firmware.py` makes and checks them, on this computer too.
 - The firmware is built for quad flash mode, as the C++ one was. On the board, updated into the spare slot (so still on
   its C++-era bootloader), the whole end-to-end test passes (389 of 389), the delay measures 2.6 ms and the settings are
-  unchanged. **The new bootloader and the install image have not been on a board**: that takes a full flash, which erases
-  the settings.
+  unchanged.
+- **The install image and the new bootloader**, written over USB to the board (after a full backup, put back
+  afterwards): the firmware starts in quad mode and, with blank settings, opens the setup network. With the settings
+  put back the whole end-to-end test passes (389 of 389), an update confirms itself, and one restarted before it did is
+  rolled back.
 
-Left: try the install image on a board, the checks by hand, the documents (README, OTA, changelog), the version number, then remove
+Left: the checks by hand (going through the setup network from a phone among them), the documents (README, OTA, changelog), the version number, then remove
 the C++ firmware.
 
 ## Found while testing the C++ firmware
