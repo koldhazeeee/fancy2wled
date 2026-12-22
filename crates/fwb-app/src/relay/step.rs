@@ -43,6 +43,9 @@ struct Pass {
     slid: Option<bool>,
     flash_settled: bool,
     all_converged: bool,
+    /// Time spent handing frames to the network, when statistics are on.
+    send_us: u32,
+    sent: bool,
 }
 
 fn rainbow() -> Picture {
@@ -272,6 +275,7 @@ impl Relay {
             return;
         };
         if !wire.send(to, message.as_bytes()) {
+            self.send_failed();
             return;
         }
         let Some(t) = self.targets.get_mut(target) else {
@@ -283,6 +287,12 @@ impl Relay {
             if let Some(enable) = govee::enable_message(true, &mut buffer) {
                 wire.send(to, enable.as_bytes());
             }
+        }
+    }
+
+    fn send_failed(&mut self) {
+        if let Some(perf) = &mut self.perf {
+            perf.send_failed();
         }
     }
 
@@ -328,6 +338,7 @@ impl Relay {
             }
             // out of buffers: this frame is dropped
             if !packet.get(..used).is_some_and(|p| wire.send(to, p)) {
+                self.send_failed();
                 break;
             }
         }
@@ -650,9 +661,15 @@ impl Relay {
             return;
         }
         if same && since < KEEPALIVE_MS {
+            if let Some(perf) = &mut self.perf {
+                perf.skip();
+            }
             return;
         }
+        let sending = wire.micros();
         self.send(i, frame, start, pixels, now_ms, wire);
+        pass.send_us = pass.send_us.wrapping_add(wire.micros().wrapping_sub(sending));
+        pass.sent = true;
         let (frames, read_us) = (self.input.frames, self.input.last_frame_us);
         let Some(t) = self.targets.get_mut(i) else {
             return;
@@ -763,6 +780,7 @@ impl Relay {
         self.last_tick_ms = now_ms;
         self.new_picture = false;
 
+        let started = wire.micros();
         let (picture, slid, flash_settled) = self.picture(now, fresh);
         let mut pass = Pass {
             now,
@@ -772,12 +790,21 @@ impl Relay {
             slid,
             flash_settled,
             all_converged: true,
+            send_us: 0,
+            sent: false,
         };
         let mut payload = std::mem::take(&mut self.payload);
         for (i, _) in streaming.iter().enumerate().filter(|&(_, &s)| s) {
             self.stream(i, &mut pass, &mut payload, wire);
         }
         self.payload = payload;
+        if pass.sent
+            && let Some(perf) = &mut self.perf
+        {
+            let done = wire.micros();
+            let work = done.wrapping_sub(started);
+            perf.output(work, pass.send_us, self.input.frames, self.input.last_frame_us, done);
+        }
         if !pass.all_converged {
             self.wait_hint_ms = tick_ms;
         }

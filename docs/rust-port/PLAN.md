@@ -28,6 +28,7 @@ rebuilt, and reading the old settings would be the biggest risk. `fwb-core` is `
 | ESP-IDF | 6.1.1 |
 | `mdns` component | 1.16.1 |
 | `libm` | 0.2.16 |
+| `flate2` (build only: compresses the page) | 1.1.11 |
 | `libc` (firmware only) | 0.2.191, held: `esp-idf-sys` 0.39.0 does not build with 0.2.192 |
 | `espup` / `espflash` | 0.19.0 / 4.7.0 |
 
@@ -106,6 +107,25 @@ board check; a unit test covers it.
 Changes to the test, all for a relay that answers within a millisecond: the start-up check leaves the lights parked,
 and "streams the picture" waits for the new colour (both relays first send the picture they still hold).
 
+## Stage 7 results
+
+The setup page (the C++ one without the phone calibration), the rest of the web API, firmware upload rules, Home
+Assistant over MQTT and the performance statistics are in `fwb-app`. The page is compressed into the program by the
+crate's build script. `fwb-host` adds a small MQTT client, serves the page and takes uploads (checked, then thrown away).
+
+```text
+cargo run -p fwb-host
+cargo run -p fwb-e2e -- 127.0.0.1:8080
+```
+
+The whole end-to-end test passes on the PC: 384 checks, 38 of the 42 features, twice in a row. Left are those that need
+hands or a board (12, 38, 41, 42). Unit tests cover what a PC run cannot: an upload that goes through, the setup access
+point's Wi-Fi form and captive portal, and *Check this WLED*.
+
+What stage 8 has to provide on the board, all behind traits: sockets and the HTTP client, the WLED search (mDNS), the
+Wi-Fi scan, ESP-IDF's MQTT client, the firmware slots, the settings and Govee stores, and the facts and measurements in
+the status.
+
 ## Found while testing the C++ firmware
 
 - A normal save made while the setup page's live preview is on (*Pause*, *Save and connect* for MQTT) saves the preview
@@ -124,7 +144,8 @@ and "streams the picture" waits for the new colour (both relays first send the p
 and its certificate (with the `_https._tcp` mDNS entry), the `atoms3-phonecal` build.
 
 Kept: calibrated layouts already stored on a board keep working and keep exporting and importing. The LED finder and the
-red/blue markers never used the camera and stay.
+red/blue markers never used the camera and stay. The setup page no longer offers the camera calibration (in the C++ tree
+too, where its `atoms3-phonecal` build still serves `/calibrate`).
 
 ## Stages
 
@@ -137,7 +158,7 @@ red/blue markers never used the camera and stay.
 | 4 | Core: layouts, colour pipeline, timing stages, helpers | every golden vector kind passes | done |
 | 5 | Settings: model, flash keys, validation, config, export and import | the configuration tests pass on the PC | done |
 | 6 | Relay: WLED and Govee outputs, TV off, fades, test pattern, markers, finder | the relay tests pass on the PC | done |
-| 7 | Web API, setup page without phone calibration, MQTT and Home Assistant | the whole end-to-end test passes on the PC | |
+| 7 | Web API, setup page without phone calibration, MQTT and Home Assistant | the whole end-to-end test passes on the PC | done |
 | 8 | Firmware: setup access point, mDNS, LED, button, updates | the whole end-to-end test passes on the board | |
 | 9 | Speed pass and a day-long soak | the targets below, measured | |
 | 10 | Release: CI builds the image, docs updated, C++ removed | | |

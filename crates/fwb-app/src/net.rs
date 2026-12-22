@@ -8,6 +8,63 @@ use std::time::Duration;
 pub trait Wire {
     /// False when the network stack refused it.
     fn send(&mut self, to: SocketAddrV4, data: &[u8]) -> bool;
+    /// Microseconds since start (the clock of the relay's `Now`), for timing its work.
+    fn micros(&self) -> u32;
+}
+
+/// How to reach an MQTT broker.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MqttOptions {
+    /// Its address or name.
+    pub host: String,
+    /// Its port.
+    pub port: u16,
+    /// Who connects.
+    pub client_id: String,
+    /// Log-in, when the broker asks for one.
+    pub user: Option<String>,
+    /// Its password (only sent with a user name).
+    pub password: Option<String>,
+    /// Where the broker publishes `will_message` if the connection is lost (retained, at least once).
+    pub will_topic: String,
+    /// What it publishes.
+    pub will_message: &'static str,
+}
+
+/// What happens on an MQTT connection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MqttEvent {
+    /// The broker accepted the connection.
+    Connected,
+    /// The connection was lost; it is tried again.
+    Disconnected,
+    /// The broker refused, with its return code.
+    Refused(u8),
+    /// No answer from the broker.
+    Unreachable,
+    /// A message on a subscribed topic.
+    Message {
+        /// Its topic.
+        topic: String,
+        /// Its payload.
+        payload: Vec<u8>,
+    },
+}
+
+/// The platform's MQTT client.
+pub trait Mqtt: Send + Sync {
+    /// Starts connecting (and reconnecting) to a broker in the background; `None` when it cannot start.
+    fn open(&self, options: MqttOptions) -> Option<Box<dyn MqttSession>>;
+}
+
+/// One connection, kept up until dropped. Publishing while disconnected does nothing.
+pub trait MqttSession: Send {
+    /// Sends a message.
+    fn publish(&mut self, topic: &str, payload: &[u8], retain: bool, at_least_once: bool);
+    /// Asks for the messages of a topic filter.
+    fn subscribe(&mut self, filter: &str);
+    /// The next event, without waiting.
+    fn poll(&mut self) -> Option<MqttEvent>;
 }
 
 /// The blocking calls of the background jobs and the setup page.
@@ -30,6 +87,8 @@ pub trait Network: Send + Sync {
     fn now(&self) -> Duration;
     /// WLEDs that announce themselves: host name (may be empty) and address.
     fn discover_wleds(&self) -> Vec<(String, Ipv4Addr)>;
+    /// Wi-Fi networks in reach, by name.
+    fn wifi_networks(&self) -> Vec<String>;
 }
 
 /// An open UDP port.

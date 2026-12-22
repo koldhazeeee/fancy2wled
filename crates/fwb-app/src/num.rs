@@ -59,3 +59,18 @@ pub(crate) fn count(n: usize) -> u32 {
 pub(crate) const fn wrapping_ms(ms: u64) -> u32 {
     ms as u32
 }
+
+/// Microseconds on the relay's wrapping clock.
+pub(crate) const fn wrapping_micros(ms: u64) -> u32 {
+    wrapping_ms(ms.wrapping_mul(1000))
+}
+
+/// A colour channel rounded to a byte, half rounding up.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a float to int cast saturates, which is wanted"
+)]
+pub(crate) fn rounded_level(v: f32) -> u8 {
+    (v + 0.5) as u8
+}

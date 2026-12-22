@@ -5,6 +5,7 @@
 
 mod input;
 mod jobs;
+mod perf;
 mod session;
 mod status;
 mod step;
@@ -22,7 +23,9 @@ use fwb_core::mix::LinearLight;
 use fwb_core::timing::FlashLimit;
 
 pub use jobs::{Done, Job};
+pub use perf::PerfSample;
 pub use session::FinderTarget;
+pub(crate) use status::Summary;
 pub use target::MarkBlock;
 
 use crate::settings::{MAX_TARGETS, Settings};
@@ -88,6 +91,8 @@ pub struct Relay {
     linear: Box<LinearLight>,
     blur_scratch: Vec<Rgbf>,
     payload: Vec<u8>,
+    /// Performance statistics, only while switched on.
+    perf: Option<perf::Perf>,
 }
 
 impl Relay {
@@ -113,6 +118,7 @@ impl Relay {
             linear: Box::new(LinearLight::new()),
             blur_scratch: Vec::new(),
             payload: Vec::new(),
+            perf: None,
             config: config.clone(),
         };
         relay.configure(config);
@@ -135,7 +141,24 @@ impl Relay {
     pub fn datagram(&mut self, data: &[u8], from: Ipv4Addr, now: Now) {
         if self.input.datagram(data, from, now, &self.config.settings) {
             self.arrived = true;
+            if let Some(perf) = &mut self.perf {
+                perf.box_frame(now.us);
+            }
         }
+    }
+
+    /// Starts or stops counting performance statistics.
+    pub fn set_statistics(&mut self, on: bool, now_us: u32) {
+        match (on, &self.perf) {
+            (true, None) => self.perf = Some(perf::Perf::new(now_us)),
+            (false, Some(_)) => self.perf = None,
+            _ => {}
+        }
+    }
+
+    /// The statistics since the last call, when they are on; a new window starts.
+    pub fn take_statistics(&mut self, now_us: u32) -> Option<PerfSample> {
+        self.perf.as_mut().map(|p| p.take(now_us))
     }
 
     /// How long the loop may sleep before the relay needs to act again (unless a datagram arrives).
@@ -147,5 +170,11 @@ impl Relay {
     /// A firmware update is being written: nothing is streamed.
     pub const fn set_updating(&mut self, updating: bool) {
         self.updating = updating;
+    }
+
+    /// An update is being written.
+    #[must_use]
+    pub const fn updating(&self) -> bool {
+        self.updating
     }
 }

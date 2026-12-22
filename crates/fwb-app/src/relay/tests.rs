@@ -19,6 +19,9 @@ impl Wire for Sent {
         self.0.push(to);
         true
     }
+    fn micros(&self) -> u32 {
+        0
+    }
 }
 
 /// A relay with these settings previewed on an empty board.
@@ -132,6 +135,9 @@ impl Network for OneLight {
         Duration::ZERO
     }
     fn discover_wleds(&self) -> Vec<(String, Ipv4Addr)> {
+        Vec::new()
+    }
+    fn wifi_networks(&self) -> Vec<String> {
         Vec::new()
     }
 }

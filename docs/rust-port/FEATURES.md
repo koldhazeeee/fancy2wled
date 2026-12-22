@@ -16,7 +16,7 @@ cargo run -p fwb-e2e -- <board address>              # everything
 cargo run -p fwb-e2e -- <board address> --no-flash   # only what writes nothing to the board's flash
 cargo run -p fwb-e2e -- <board address> restore      # put the settings back after an interrupted run
 cargo run -p fwb-host                                # the Rust relay and web API on this PC, then:
-cargo run -p fwb-e2e -- 127.0.0.1:8080               # everything (parts not ported yet fail)
+cargo run -p fwb-e2e -- 127.0.0.1:8080               # everything
 ```
 
 `--record` saves the exact LED data of the still-picture tests to `crates/fwb-e2e/snapshots/output.json`; record it
@@ -62,19 +62,19 @@ the run is kept in `target/e2e/`.
 | 27 | Discover and check a light | auto | pass | pass on the PC |
 | 28 | Stream per segment, rate limit, restore state, restore after restart | auto | pass | pass on the PC |
 | **Web** | | | | |
-| 29 | Setup page and stylesheet, compression, ETag, 304 | auto | pass | |
-| 30 | Status, Home Assistant summary, zones, live lights | auto | pass | |
+| 29 | Setup page and stylesheet, compression, ETag, 304 | auto | pass | pass on the PC |
+| 30 | Status, Home Assistant summary, zones, live lights | auto | pass | pass on the PC |
 | 31 | Settings: save, live preview, revert, validation errors | auto | pass | pass on the PC |
 | 32 | Export (with and without secrets) and import versions 1 and 2 | auto | pass | pass on the PC |
 | 33 | Page password, lockout, JSON-only POSTs | auto | pass | pass on the PC |
-| 34 | WLED discovery and check | auto | pass | |
+| 34 | WLED discovery and check | auto | pass | check by unit test; the network search is board code |
 | **Home Assistant** | | | | |
-| 35 | Discovery, state, availability, every command topic | auto | pass | |
-| 36 | Ambient colour; performance statistics | auto | pass | |
+| 35 | Discovery, state, availability, every command topic | auto | pass | pass on the PC |
+| 36 | Ambient colour; performance statistics | auto | pass | pass on the PC |
 | **Board** | | | | |
-| 37 | Setup access point, captive portal, Wi-Fi scan and save | hand | scan passes; setup by hand, not done | |
+| 37 | Setup access point, captive portal, Wi-Fi scan and save | hand | scan passes; setup by hand, not done | Wi-Fi form and portal by unit test |
 | 38 | Status LED colours; button tap and factory reset | hand | by hand, not done | |
-| 39 | Update over Wi-Fi: password, lockout, bad files, rollback | auto + hand | automatic part passes | |
+| 39 | Update over Wi-Fi: password, lockout, bad files, rollback | auto + hand | automatic part passes | automatic part passes on the PC; upload rules by unit test |
 | 40 | Reboot, factory reset, reset reason | auto + hand | automatic part passes | restart passes on the PC |
 | **Upgrade** | | | | |
 | 41 | C++ -> Rust over Wi-Fi keeps every setting | hand (needs the update password) | pass | first firmware |

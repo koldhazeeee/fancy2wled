@@ -797,7 +797,7 @@ async function cdp(wsUrl) {
     // several targets: add one, edit it, switch between them, markers / test go to the selected one, remove it
     await p.ev("window.confirm=function(){return true;}; 1");
     check('targets: starts with one target, listed in the selector, and it cannot be removed', (await p.ev("document.getElementById('tSel').options.length")) === 1 && (await p.ev("document.getElementById('tDel').disabled")) === true);
-    check('targets: the phone-calibration link is shown (this build has it)', (await p.ev("document.getElementById('calRow').classList.contains('hidden')")) === false && /calibrate\?target=0/.test(await p.ev("document.getElementById('calBtn').getAttribute('href')")), await p.ev("document.getElementById('calBtn').getAttribute('href')"));
+    check('targets: the camera calibration is not offered', (await p.ev("!document.querySelector('a[href*=calibrate]')")) === true);
     await p.ev("document.getElementById('tAdd').click(); 1"); await sleep(800);
     check('targets: Add creates a second target and selects it (empty form)', dev.state.lastTargetsPost && dev.state.lastTargetsPost.action === 'add' && dev.state.cfg.targets.length === 2 &&
       (await p.ev("document.getElementById('tSel').value")) === '1' && (await p.ev("document.getElementById('wHost').value")) === '' && (await p.ev("document.getElementById('tName').value")) === 'Target 2');
@@ -858,7 +858,6 @@ async function cdp(wsUrl) {
       check('restart: a brownout, crash or watchdog is called out, in the status line too', /not a normal restart/.test(await txt('resetTxt')) && /power supply/.test(await txt('resetTxt')) && /last restart: brownout/.test(await txt('statTxt')), await txt('statTxt'));
       dev.state.reset = null;
     }
-    check('targets: the phone-calibration link carries the selected target', /calibrate\?target=1/.test(await p.ev("document.getElementById('calBtn').getAttribute('href')")), await p.ev("document.getElementById('calBtn').getAttribute('href')"));
     dev.state.mark = null;
     await p.ev("document.getElementById('markBtn').click(); 1"); await sleep(700);
     const mk1 = dev.state.mark;
@@ -1015,17 +1014,9 @@ async function cdp(wsUrl) {
     check('box problem: Download diagnostics saves fancy2wled-diagnostics.json', (await p.ev("window.__dl && window.__dl.name")) === 'fancy2wled-diagnostics.json' && diag && diag.format === 'fancy2wled-diagnostics' && diag.relay.samples.length === 1, JSON.stringify(diag).slice(0, 120));
     dev.state.boxProblem = false; await sleep(3200);
     check('box problem: the warning goes away when the box is understood again', (await p.ev("document.getElementById('boxWarn').classList.contains('hidden')")) === true);
+    check('index: the LED finder is there', await p.ev("!document.getElementById('fOpen').classList.contains('hidden')"));
     check('index: no script errors', p.logs.length === 0, p.logs.join(' | '));
     p.close();
-
-    // ---- a build without the camera calibration: the setup page does not offer it
-    { const dev2 = createDevice({ phoneCal: false });
-      await new Promise(r => dev2.server.listen(0, r));
-      const p2 = await newTab('http://localhost:' + dev2.server.address().port + '/');
-      await sleep(1800);
-      check('no phone calibration in this build: the link is hidden', await p2.ev("document.getElementById('calRow').classList.contains('hidden')"));
-      check('... but the LED finder is still there', await p2.ev("!document.getElementById('fOpen').classList.contains('hidden')"));
-      p2.close(); dev2.server.close(); }
 
     // ---- screen page follows the device
     p = await newTab(base + '/screen');

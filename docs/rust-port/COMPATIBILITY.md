@@ -92,6 +92,7 @@ fraction.
   any moment keeps it.
 - Markers on a switched-off target prepare it once, not on every pass of the relay loop.
 - The LED finder waits for a stream that is just starting before it reads what to hand back.
+- The setup page does not offer the camera calibration.
 
 ## Home Assistant
 

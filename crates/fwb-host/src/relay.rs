@@ -16,7 +16,9 @@ pub(crate) struct Running {
     jobs_ready: Condvar,
     pub(crate) network: HostNetwork,
     sessions: Sessions,
-    started: Instant,
+    pub(crate) started: Instant,
+    /// The relay loop's share of busy time and longest pass over the last five seconds.
+    busy: Mutex<(f32, f32)>,
 }
 
 type Datagram = (Vec<u8>, Ipv4Addr);
@@ -28,6 +30,19 @@ impl Running {
 
     pub(crate) fn now(&self) -> Now {
         Now::since_start(self.started.elapsed())
+    }
+
+    /// The relay loop's busy share (percent) and longest pass (ms), for the statistics.
+    pub(crate) fn busy(&self) -> (f32, f32) {
+        *self.busy.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Sends from this computer with the relay's clock.
+    pub(crate) fn wire(&self, address: Ipv4Addr) -> std::io::Result<Udp> {
+        Ok(Udp {
+            socket: UdpSocket::bind((address, 0))?,
+            started: self.started,
+        })
     }
 
     pub(crate) fn millis(&self) -> u64 {
@@ -57,7 +72,9 @@ impl Running {
 
     fn relay_loop(&self, datagrams: &Receiver<Datagram>, mut wire: Udp) {
         let mut waiting: Option<Datagram> = None;
+        let (mut window, mut worked, mut longest) = (Instant::now(), Duration::ZERO, Duration::ZERO);
         loop {
+            let started = Instant::now();
             let hint = {
                 let mut relay = self.lock();
                 for (data, from) in waiting.take().into_iter().chain(datagrams.try_iter()) {
@@ -69,6 +86,14 @@ impl Running {
                 }
                 relay.wait_hint_ms()
             };
+            let pass = started.elapsed();
+            worked += pass;
+            longest = longest.max(pass);
+            if window.elapsed() >= Duration::from_secs(5) {
+                let share = worked.as_secs_f32() / window.elapsed().as_secs_f32() * 100.0;
+                *self.busy.lock().unwrap_or_else(PoisonError::into_inner) = (share, longest.as_secs_f32() * 1000.0);
+                (window, worked, longest) = (Instant::now(), Duration::ZERO, Duration::ZERO);
+            }
             // until a datagram arrives or the relay wants to act; a short sleep keeps this exact on Windows
             let due = Instant::now() + Duration::from_millis(u64::from(hint.max(1)));
             while waiting.is_none() && Instant::now() < due {
@@ -99,14 +124,15 @@ impl Running {
 /// Opens the sockets and starts the threads.
 pub(crate) fn start(address: Ipv4Addr, relay: Relay) -> std::io::Result<Arc<Running>> {
     let box_socket = UdpSocket::bind((address, BOX_PORT))?;
-    let wire = Udp(UdpSocket::bind((address, 0))?);
     let running = Arc::new(Running {
         relay: Mutex::new(relay),
         jobs_ready: Condvar::new(),
         network: HostNetwork::new(address)?,
         sessions: Sessions::default(),
         started: Instant::now(),
+        busy: Mutex::default(),
     });
+    let wire = running.wire(address)?;
     let (sender, datagrams) = mpsc::channel();
     std::thread::spawn(move || {
         let mut buffer = [0_u8; 2048];

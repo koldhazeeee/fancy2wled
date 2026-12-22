@@ -125,10 +125,9 @@ input[type=range].wide{width:100%}
     <option value="left">To the left of the TV (a vertical strip)</option>
     <option value="right">To the right of the TV (a vertical strip)</option>
     <option value="loop">All the way around the TV</option>
-    <option value="table">Use what the phone calibration measured</option>
+    <option value="table">Use the stored calibration</option>
     <option value="single">One colour for the whole light (a lamp, a bulb)</option></select></div>
   <p class="small mut" id="placeNote"></p>
-  <div class="row" id="calRow"><a class="btn" id="calBtn" href="/calibrate">Auto-calibrate with my phone</a></div>
 
   <h3 id="runHead">2. The whole run: how long is it?</h3>
 <details class="help"><summary>About the run</summary>
@@ -384,7 +383,7 @@ input[type=range].wide{width:100%}
 <div class="card">
   <h2>Back up / move to another board</h2>
 <details class="help"><summary>What is exported</summary>
-  <p class="small mut"><b>Export</b> saves your WLED address, LED layout, phone calibration, Look settings and MQTT settings to a file. <b>Import</b> loads such a file onto this board, for example a new ESP32 after you have set up its Wi-Fi. The Wi-Fi name and password are never included (a new board joins your Wi-Fi first, then you import).</p>
+  <p class="small mut"><b>Export</b> saves your WLED address, LED layout, stored calibrations, Look settings and MQTT settings to a file. <b>Import</b> loads such a file onto this board, for example a new ESP32 after you have set up its Wi-Fi. The Wi-Fi name and password are never included (a new board joins your Wi-Fi first, then you import).</p>
 </details>
   <div class="row"><label for="exSecrets">Also put the MQTT password in the file</label><input id="exSecrets" type="checkbox" style="flex:0 0 auto"></div>
   <div class="row"><button id="exportBtn" class="sec">Export config</button><button id="importBtn" class="sec">Import config</button><input id="importFile" type="file" accept=".json,application/json" class="hidden"></div>
@@ -754,8 +753,6 @@ input[type=range].wide{width:100%}
       show('wResolved',byName);
       if(byName)$('wResolved').textContent=cur.ip?'Reaching '+cur.host+' at '+cur.ip+' (looked up again every minute, so a new IP is found on its own).':'Looking for '+cur.host+' on the network...';
       if(cur&&cur.leds&&cur.kind!=='govee'){totalLeds=cur.leds;$('totLeds').textContent=totalLeds;$('fPos').max=Math.max(0,totalLeds-1);}
-      var pc=!!(s.features&&s.features.phoneCal)&&!isGovee();show('calRow',pc);
-      if(pc)$('calBtn').href=(s.https?'https://'+location.host:'')+'/calibrate?target='+sel;
       var sb=$('syncBtn');sb.classList.toggle('hidden',s.mode==='ap');sb.textContent=s.enabled===false?'Resume sync':'Pause sync';sb.setAttribute('data-enabled',s.enabled===false?'0':'1');
       var m=s.mqtt;if(m){var e=$('mqStatus');
         if(!m.enabled)e.innerHTML='<span class="mut">Off</span>';
@@ -773,7 +770,7 @@ input[type=range].wide{width:100%}
     left:{vertical:true,note:'Colours come from the LEFT edge of the picture (the left column of the colour map).'},
     right:{vertical:true,note:'Colours come from the RIGHT edge of the picture (the right column of the colour map).'},
     loop:{vertical:false,note:'Colours come from whichever edge of the picture each LED is nearest to.'},
-    table:{vertical:false,note:'Each LED uses the position the phone measured for it, so it takes its colour from the nearest edge of the picture.'},
+    table:{vertical:false,note:'Each LED uses the position stored for it in the calibration, so it takes its colour from the nearest edge of the picture.'},
     single:{vertical:false,note:'The whole light shows one colour worked out from the picture: right for a lamp, a bulb or a light that is not along the TV.'}
   };
   function place(){return $('lPlace').value;}
@@ -884,7 +881,7 @@ input[type=range].wide{width:100%}
     var TV=(c.relay&&c.relay.tvOff)||{};$('tvMode').value=TV.mode||'handback';$('tvSecs').value=TV.seconds||15;
     $('kBri').value=c.look.brightness;$('kGam').value=c.look.gamma;$('kSat').value=c.look.saturation;$('kSmo').value=c.look.smoothing;$('kOut').value=c.look.smoothOut==null?100:c.look.smoothOut;$('kBoost').value=Math.round(100*(c.look.boost||0));$('kMot').value=c.look.motion==null?0:c.look.motion;$('kBsp').value=c.look.boxSpeed==null?40:c.look.boxSpeed;$('kBcut').value=c.look.blackCut||0;$('kDead').value=c.look.deadband||0;$('kDith').checked=!!c.look.dither;$('kFps').value=String(c.look.fps||30);$('kAdp').value=c.look.adaptive||0;$('kSnap').checked=!!c.look.snapCuts;$('kPred').checked=!!c.look.predict;$('kFade').value=c.look.fadeMs||0;$('kLvl').value=c.look.levels||'sent';$('kFlash').value=c.look.flashLimit||0;$('kTmp').value=c.look.temperature||0;$('kVib').value=c.look.vibrance||0;
     $('lPlace').querySelector('option[value=table]').disabled=!L.hasTable;
-    var n=$('layNote');n.classList.toggle('hidden',!L.hasTable);n.textContent=L.hasTable?'A phone-calibrated layout is stored ('+W.count+' LEDs); choose "Use what the phone calibration measured" to use it.':'';
+    var n=$('layNote');n.classList.toggle('hidden',!L.hasTable);n.textContent=L.hasTable?'A calibrated layout is stored ('+W.count+' LEDs); choose "Use the stored calibration" to use it.':'';
     var M=c.mqtt||{};$('mqOn').checked=!!M.enabled;$('mqHost').value=M.host||'';$('mqPort').value=M.port||1883;$('mqUser').value=M.user||'';$('mqPass').value='';
     $('mqPass').placeholder=M.passSet?'(unchanged)':'';$('mqBase').value=M.base||'';$('mqDisc').value=M.discovery||'homeassistant';$('mqPerf').checked=!!M.perf;$('mqAmb').value=M.ambient||'off';
     usage=list.map(function(t){return t.usage||[];});
@@ -1298,8 +1295,8 @@ input[type=range].wide{width:100%}
     var c=doc.config,mq=c.mqtt||{},lines=[];
     var tl=(c.targets&&c.targets.length)?c.targets:[{name:'Target 1',wled:c.wled||{},layout:c.layout||{}}];      // files from before several targets have one
     tl.forEach(function(t){var w=t.wled||{},lay=t.layout||{};
-      lines.push((t.name||'Target')+': WLED '+(w.host||'(not set)')+', '+(w.count||0)+' LEDs from LED '+(w.start||0)+', '+(lay.type==='table'?'phone-calibrated':(lay.type==='loop'?'all the way around':'straight run, '+(lay.edge||'top')+' edge')));});
-    lines.push((doc.tables&&doc.tables.length)||doc.table?'Includes the phone calibration':'No phone calibration in the file');
+      lines.push((t.name||'Target')+': WLED '+(w.host||'(not set)')+', '+(w.count||0)+' LEDs from LED '+(w.start||0)+', '+(lay.type==='table'?'calibrated layout':(lay.type==='loop'?'all the way around':'straight run, '+(lay.edge||'top')+' edge')));});
+    lines.push((doc.tables&&doc.tables.length)||doc.table?'Includes a stored calibration':'No stored calibration in the file');
     lines.push('Home Assistant (MQTT): '+(mq.enabled?'on ('+(mq.host||'')+')':'off'));
     if(!confirm('Replace this board\'s settings with the ones in this file?\n\n'+lines.join('\n')+'\n\nThe Wi-Fi settings stay as they are.'))return;
     bk('Importing...');

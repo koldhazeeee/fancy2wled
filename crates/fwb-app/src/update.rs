@@ -1,0 +1,185 @@
+//! Firmware upload over the web, with the C++ firmware's rules (`src/ota.cpp`): the update password, the image checks,
+//! and no update while the running image is unconfirmed (the bootloader could then not go back to a good one). The
+//! platform provides the slot that is written.
+
+use std::io::{ErrorKind, Read};
+
+use fwb_core::auth::Attempt;
+use fwb_core::image::{self, CHIP_ESP32S3, HEAD_LEN, MarkScanner};
+use serde_json::json;
+
+use crate::api::{After, Body, Response, Server};
+use crate::store::Store;
+
+const CHUNK: usize = 4096;
+/// A new firmware is confirmed after this long.
+const CONFIRM_S: u64 = 45;
+
+/// The firmware slot that is not running, and the state of the one that is.
+#[derive(Clone, Debug)]
+pub struct Slot {
+    /// The running slot's name.
+    pub running: String,
+    /// `new`, `pending`, `valid`, `invalid`, `aborted`, `undefined` or `unknown`.
+    pub state: &'static str,
+    /// The largest image the other slot takes.
+    pub max_bytes: usize,
+    /// An update did not start properly and was undone.
+    pub rolled_back: bool,
+}
+
+/// Where an image goes. Dropping it without finishing abandons the update.
+pub trait Writer {
+    /// The next part of the image.
+    ///
+    /// # Errors
+    ///
+    /// Says why it could not be written.
+    fn write(&mut self, data: &[u8]) -> Result<(), String>;
+
+    /// Makes it the image the next start runs.
+    ///
+    /// # Errors
+    ///
+    /// Says why the image was not accepted.
+    fn finish(self: Box<Self>) -> Result<(), String>;
+}
+
+/// The board's firmware slots.
+pub trait Firmware: Send + Sync {
+    /// The slots now.
+    fn slot(&self) -> Slot;
+
+    /// Opens the other slot for an image of `size` bytes.
+    ///
+    /// # Errors
+    ///
+    /// Says why an update cannot start.
+    fn begin(&self, size: usize) -> Result<Box<dyn Writer + '_>, String>;
+}
+
+/// A refusal: status and message.
+type Refusal = (u16, String);
+
+fn refuse<T>(status: u16, message: impl Into<String>) -> Result<T, Refusal> {
+    Err((status, message.into()))
+}
+
+/// Some of the body; an early end is an interrupted upload.
+fn receive(body: &mut dyn Read, buffer: &mut [u8]) -> Result<usize, Refusal> {
+    match body.read(buffer) {
+        Ok(0) => refuse(400, "The upload was interrupted. Nothing was changed."),
+        Ok(length) => Ok(length),
+        Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {
+            refuse(408, "The upload stalled. Nothing was changed.")
+        }
+        Err(_) => refuse(400, "The upload was interrupted. Nothing was changed."),
+    }
+}
+
+impl<S: Store> Server<'_, S> {
+    fn write_image(&self, total: usize, body: &mut dyn Read) -> Result<(), Refusal> {
+        let mut buffer = vec![0; CHUNK];
+        let mut have = 0;
+        // the first bytes decide whether this is firmware at all
+        while have < HEAD_LEN {
+            let Some(space) = buffer.get_mut(have..) else { break };
+            have += receive(body, space)?;
+        }
+        let slot = self.firmware.slot();
+        if slot.state == "pending" {
+            let seconds = CONFIRM_S.saturating_sub(self.device.uptime_s).max(1);
+            return refuse(
+                400,
+                format!(
+                    "The firmware that is running has not been confirmed yet (a new firmware is checked for about a \
+                     minute after it starts, so that a bad one can be undone). Try again in {seconds} seconds."
+                ),
+            );
+        }
+        image::check_head(buffer.get(..have).unwrap_or_default(), CHIP_ESP32S3)
+            .map_err(|why| (400, why.message().to_owned()))?;
+        if total > slot.max_bytes {
+            let kb = slot.max_bytes / 1024;
+            return refuse(400, format!("That file is larger than the firmware slot ({kb} KB)."));
+        }
+        let mut writer = self
+            .firmware
+            .begin(total)
+            .map_err(|e| (400, format!("The update could not start: {e}")))?;
+        self.relay().set_updating(true); // the lights are handed back while the flash is written
+        let mut scanner = MarkScanner::default();
+        let (mut got, mut length) = (0, have);
+        loop {
+            let data = buffer.get(..length).unwrap_or_default();
+            scanner.push(data);
+            writer
+                .write(data)
+                .map_err(|e| (500, format!("Writing to flash failed: {e}")))?;
+            got += length;
+            if got >= total {
+                break;
+            }
+            let want = (total - got).min(CHUNK);
+            let Some(space) = buffer.get_mut(..want) else {
+                break;
+            };
+            length = receive(body, space)?;
+        }
+        if !scanner.found() {
+            return refuse(
+                400,
+                "That file is not a Fancy2WLED firmware (it is for something else). Nothing was changed.",
+            );
+        }
+        writer
+            .finish()
+            .map_err(|e| (400, format!("The update could not be finished: {e}")))
+    }
+
+    fn check_update(&mut self, password: Option<&str>, total: usize, now_ms: u64) -> Result<(), Refusal> {
+        let settings = self.app.live();
+        if !settings.update_on || settings.update_password.is_empty() {
+            return refuse(
+                403,
+                "Firmware updates are switched off. Set an update password and switch updates on in the setup page \
+                 first.",
+            );
+        }
+        let Some(given) = password else {
+            return refuse(401, "Enter the update password.");
+        };
+        match self.app.check_update_password(given, now_ms) {
+            Attempt::Right => {}
+            Attempt::Wrong => return refuse(401, "Wrong update password."),
+            Attempt::Locked => return refuse(429, "Too many wrong passwords. Wait a minute and try again."),
+        }
+        if total < HEAD_LEN {
+            return refuse(400, "That file is too small to be a firmware image.");
+        }
+        if self.relay().updating() {
+            return refuse(409, "An update is already running.");
+        }
+        Ok(())
+    }
+
+    /// `POST /api/ota`: the body is the image, `total` bytes long, the password in `X-Update-Password`. On success the
+    /// board restarts.
+    #[must_use]
+    pub fn update(&mut self, password: Option<&str>, total: usize, now_ms: u64, body: &mut dyn Read) -> Response {
+        let outcome = self.check_update(password, total, now_ms).and_then(|()| {
+            self.write_image(total, body)
+                .inspect_err(|_| self.relay().set_updating(false))
+        });
+        let mut response = match outcome {
+            Ok(()) => Response {
+                after: After::Restart,
+                ..Response::new(200, Body::Json(json!({ "ok": true, "restarting": true })))
+            },
+            Err((status, message)) => Response::new(status, Body::Json(json!({ "error": message }))),
+        };
+        // the body may be left unread: the connection is not used again
+        response.headers.push(("Connection", "close".to_owned()));
+        response
+    }
+}

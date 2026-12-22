@@ -8,12 +8,27 @@ use super::input::{Odd, WINDOW_MS, WINDOWS};
 use super::{Relay, target::Target};
 use crate::json::{hex, number};
 use crate::num;
-use crate::settings::{Target as Settings, TargetKind, TvMode};
+use crate::settings::{MAX_TARGETS, Target as Settings, TargetKind, TvMode};
 
 /// Frames older than this: the status says the box is not there.
 const STATUS_STALE_MS: u32 = 2500;
 /// Colours per target in the live view.
 const SAMPLES: usize = 120;
+
+/// What Home Assistant is told about the relay.
+#[derive(Clone, Debug)]
+pub(crate) struct Summary {
+    pub(crate) state: &'static str,
+    pub(crate) box_fps: f32,
+    pub(crate) box_problem: bool,
+    pub(crate) tv_off: bool,
+    /// Datagrams on the box's port that could not be read.
+    pub(crate) frames_odd: u32,
+    /// Every usable target's WLED answered.
+    pub(crate) wled_ok: bool,
+    pub(crate) wled_leds: i32,
+    pub(crate) targets_ok: [bool; MAX_TARGETS],
+}
 
 /// Cut to one decimal, half rounding up, as the C++ firmware did.
 fn tenth(value: f32) -> Value {
@@ -107,6 +122,36 @@ impl Relay {
             seconds += num::float(span) / 1000.0;
         }
         json!({ "seconds": tenth(seconds), "packets": packets, "bursts": bursts, "lost": lost, "hist": gaps })
+    }
+
+    /// The status in short.
+    pub(crate) fn summary(&self, now_ms: u32) -> Summary {
+        let fresh = self.fresh_for_status(now_ms);
+        let usable = || {
+            self.config
+                .settings
+                .targets
+                .iter()
+                .zip(&self.targets)
+                .filter(|(s, _)| Self::usable(s))
+        };
+        Summary {
+            state: self.state(now_ms),
+            box_fps: self.box_fps(now_ms),
+            box_problem: self.box_problem(now_ms),
+            tv_off: fresh && self.tv_off(now_ms, STATUS_STALE_MS),
+            frames_odd: self.input.new_layout.wrapping_add(self.input.unreadable),
+            wled_ok: usable().next().is_some() && usable().all(|(_, t)| t.wled_ok),
+            wled_leds: usable().fold(0, |sum, (_, t)| sum.saturating_add(t.wled_leds)),
+            targets_ok: core::array::from_fn(|i| self.targets.get(i).is_some_and(|t| t.wled_ok)),
+        }
+    }
+
+    /// The box's latest picture and how old it is.
+    pub(crate) fn latest_zones(&self, now_ms: u32) -> Option<(fwb_core::frame::Zones, u32)> {
+        self.input
+            .have
+            .then(|| (self.input.zones, now_ms.wrapping_sub(self.input.last_frame_ms)))
     }
 
     /// The status' "box" part.

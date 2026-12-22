@@ -1,6 +1,7 @@
-//! The web API, whatever serves it (`src/webserver.cpp`). Status codes and messages are part of the compatibility
-//! contract.
+//! The web server's answers, whatever serves them (`src/webserver.cpp`): the setup page and the API. Status codes and
+//! messages are part of the compatibility contract.
 
+use std::borrow::Cow;
 use std::net::Ipv4Addr;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -8,18 +9,23 @@ use std::time::Duration;
 use fwb_core::{host, ident};
 use serde_json::{Value, json};
 
-use crate::json::as_i32;
+use crate::assets::{self, Asset};
+use crate::json::{as_i32, number};
 use crate::net::Network;
 use crate::relay::{FinderTarget, MarkBlock, Relay};
 use crate::state::App;
 use crate::store::Store;
+use crate::update::Firmware;
 use crate::{govee, num, wled};
 
-/// Largest request body that is read.
+/// Largest JSON request body that is read.
 pub const MAX_BODY: usize = 16_384;
 /// The board's name on the network.
 const HOSTNAME: &str = "fancy2wled";
-const DIAGNOSTICS_FILE: &str = "fancy2wled-diagnostics.json";
+/// The setup access point's page, where every stray request is sent.
+const PORTAL: &str = "http://192.168.5.5/";
+/// Wi-Fi networks a scan reports at most.
+const MAX_NETWORKS: usize = 20;
 
 /// The request method.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,7 +36,7 @@ pub enum Method {
     Post,
 }
 
-/// One request, as the server received it.
+/// One request, as the server received it. A firmware upload (`POST /api/ota`) goes to [`Server::update`] instead.
 #[derive(Clone, Copy, Debug)]
 pub struct Request<'a> {
     /// GET or POST.
@@ -43,6 +49,8 @@ pub struct Request<'a> {
     pub content_type: Option<&'a str>,
     /// The `X-Fwb-Password` header.
     pub password: Option<&'a str>,
+    /// The `If-None-Match` header.
+    pub if_none_match: Option<&'a str>,
     /// The body.
     pub body: &'a [u8],
     /// Milliseconds since start.
@@ -59,17 +67,75 @@ pub enum After {
     Restart,
 }
 
+/// What is sent after the headers.
+#[derive(Clone, Debug)]
+pub enum Body {
+    /// Nothing.
+    Empty,
+    /// As `application/json`.
+    Json(Value),
+    /// A page, compressed (`Content-Encoding: gzip`).
+    Page {
+        /// Its type.
+        content_type: &'static str,
+        /// The compressed bytes.
+        gzip: &'static [u8],
+    },
+    /// Plain text.
+    Text(&'static str),
+}
+
+impl Body {
+    /// The `Content-Type` header, when there is a body.
+    #[must_use]
+    pub const fn content_type(&self) -> Option<&'static str> {
+        match self {
+            Self::Empty => None,
+            Self::Json(_) => Some("application/json"),
+            Self::Page { content_type, .. } => Some(content_type),
+            Self::Text(_) => Some("text/plain"),
+        }
+    }
+
+    /// The bytes to send.
+    #[must_use]
+    pub fn bytes(&self) -> Cow<'_, [u8]> {
+        match self {
+            Self::Empty => Cow::Borrowed(&[]),
+            Self::Json(value) => Cow::Owned(value.to_string().into_bytes()),
+            Self::Page { gzip, .. } => Cow::Borrowed(gzip),
+            Self::Text(text) => Cow::Borrowed(text.as_bytes()),
+        }
+    }
+}
+
 /// The answer.
 #[derive(Clone, Debug)]
 pub struct Response {
     /// HTTP status.
     pub status: u16,
-    /// Sent as JSON.
-    pub body: Value,
-    /// Offered as a download with this file name.
-    pub attachment: Option<&'static str>,
+    /// The body.
+    pub body: Body,
+    /// Headers besides the body's type and length.
+    pub headers: Vec<(&'static str, String)>,
     /// Then this.
     pub after: After,
+}
+
+impl Response {
+    /// An answer; what the API says is never kept by the browser.
+    pub(crate) fn new(status: u16, body: Body) -> Self {
+        let headers = match body {
+            Body::Json(_) => vec![("Cache-Control", "no-store".to_owned())],
+            _ => Vec::new(),
+        };
+        Self {
+            status,
+            body,
+            headers,
+            after: After::Nothing,
+        }
+    }
 }
 
 /// Facts about the board that are not settings.
@@ -97,6 +163,10 @@ pub struct Device {
     pub reset_code: u8,
     /// Seconds since it started.
     pub uptime_s: u64,
+    /// The MQTT broker is connected.
+    pub mqtt_connected: bool,
+    /// Why it is not.
+    pub mqtt_error: String,
 }
 
 /// What a request can reach. The settings are held for the length of a request; the relay only while it is read or
@@ -108,24 +178,18 @@ pub struct Server<'a, S: Store> {
     pub relay: &'a Mutex<Relay>,
     /// The network.
     pub network: &'a dyn Network,
+    /// The firmware slots.
+    pub firmware: &'a dyn Firmware,
     /// The board.
     pub device: &'a Device,
 }
 
 fn ok(body: Value) -> Response {
-    Response {
-        status: 200,
-        body,
-        attachment: None,
-        after: After::Nothing,
-    }
+    Response::new(200, Body::Json(body))
 }
 
 fn error(status: u16, message: impl Into<String>) -> Response {
-    Response {
-        status,
-        ..ok(json!({ "error": message.into() }))
-    }
+    Response::new(status, Body::Json(json!({ "error": message.into() })))
 }
 
 fn done() -> Response {
@@ -154,7 +218,7 @@ fn whole(doc: &Value, key: &str, missing: i64) -> i64 {
     doc.get(key).and_then(Value::as_i64).unwrap_or(missing)
 }
 
-fn number(doc: &Value, key: &str, missing: i32) -> i32 {
+fn integer(doc: &Value, key: &str, missing: i32) -> i32 {
     doc.get(key).filter(|v| v.is_number()).map_or(missing, as_i32)
 }
 
@@ -164,7 +228,7 @@ fn text<'a>(doc: &'a Value, key: &str) -> &'a str {
 
 /// A target index from a request: `None` when negative.
 fn index(doc: &Value, missing: i32) -> Option<usize> {
-    usize::try_from(number(doc, "target", missing)).ok()
+    usize::try_from(integer(doc, "target", missing)).ok()
 }
 
 /// "http%3A%2F%2Fwled.local%2F" -> "<http://wled.local/>" (the page encodes what was typed in an address box).
@@ -214,8 +278,8 @@ fn mark_blocks(doc: &Value) -> Vec<MarkBlock> {
     list.unwrap_or_default()
         .iter()
         .filter_map(|block| {
-            let start = number(block, "start", -1);
-            let count = number(block, "count", 0);
+            let start = integer(block, "start", -1);
+            let count = integer(block, "count", 0);
             if !(0..=20_000).contains(&start) || !(1..=200).contains(&count) {
                 return None;
             }
@@ -232,23 +296,54 @@ fn mark_blocks(doc: &Value) -> Vec<MarkBlock> {
         .collect()
 }
 
+/// A page is sent compressed with an `ETag` made from its content: the browser keeps it but asks every time, and an
+/// unchanged one is a "304 Not Modified".
+fn page(request: &Request<'_>, asset: &Asset, content_type: &'static str) -> Response {
+    let etag = format!("\"{:08x}\"", asset.tag);
+    let unchanged = request.if_none_match.is_some_and(|had| had.contains(&etag));
+    let mut response = if unchanged {
+        Response::new(304, Body::Empty)
+    } else {
+        let mut response = Response::new(
+            200,
+            Body::Page {
+                content_type,
+                gzip: asset.gzip,
+            },
+        );
+        response.headers.push(("Content-Encoding", "gzip".to_owned()));
+        response
+    };
+    response.headers.push(("ETag", etag));
+    response.headers.push(("Cache-Control", "no-cache".to_owned()));
+    response
+}
+
 impl<S: Store> Server<'_, S> {
-    fn relay(&self) -> MutexGuard<'_, Relay> {
+    pub(crate) fn relay(&self) -> MutexGuard<'_, Relay> {
         self.relay.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Hands changed settings to the relay. Call after changing them outside a request.
     pub fn sync(&self) {
-        let mut relay = self.relay();
-        if relay.generation() != self.app.generation() {
-            relay.configure(self.app.relay_config());
-        }
+        crate::sync(self.app, self.relay);
     }
 
     /// The settings generation is handed on before anything that reads the relay's copy.
     fn synced(&self) -> MutexGuard<'_, Relay> {
         self.sync();
         self.relay()
+    }
+
+    /// A stray request: in the setup access point everything leads to the setup page (the captive portal).
+    fn stray(&self) -> Response {
+        if self.device.access_point {
+            let mut response = Response::new(302, Body::Empty);
+            response.headers.push(("Location", PORTAL.to_owned()));
+            response
+        } else {
+            Response::new(404, Body::Text("Not found"))
+        }
     }
 
     /// A POST that changes something: JSON, and the page password when one is set (header, or `auth` in the body).
@@ -258,10 +353,9 @@ impl<S: Store> Server<'_, S> {
             .password
             .or_else(|| doc.get("auth").and_then(Value::as_str))
             .unwrap_or_default();
-        self.app.authorise(given, request.now_ms).map_err(|message| Response {
-            status: 401,
-            ..ok(json!({ "error": message, "auth": true }))
-        })?;
+        self.app
+            .authorise(given, request.now_ms)
+            .map_err(|message| Response::new(401, Body::Json(json!({ "error": message, "auth": true }))))?;
         Ok(doc)
     }
 
@@ -284,16 +378,12 @@ impl<S: Store> Server<'_, S> {
 
     fn mqtt_json(&self) -> Value {
         let settings = &self.app.live().mqtt;
-        let base = if settings.base.is_empty() {
-            let id = self.device.id.to_ascii_lowercase();
-            format!(
-                "fancy2wled/{}",
-                id.get(id.len().saturating_sub(4)..).unwrap_or_default()
-            )
-        } else {
-            settings.base.clone()
-        };
-        json!({ "enabled": settings.on, "connected": false, "error": "", "base": base })
+        json!({
+            "enabled": settings.on,
+            "connected": self.device.mqtt_connected,
+            "error": self.device.mqtt_error,
+            "base": crate::ha::base_topic(&settings.base, &self.device.id),
+        })
     }
 
     fn status(&self, now_ms: u64) -> Value {
@@ -329,6 +419,55 @@ impl<S: Store> Server<'_, S> {
             "features": { "phoneCal": false },
             "targets": targets,
             "wled": first,
+        })
+    }
+
+    /// The small, stable summary for the Home Assistant integration (`custom_components/fancy2wled`).
+    fn home_assistant(&self, now_ms: u64) -> Value {
+        let summary = self.synced().summary(num::wrapping_ms(now_ms));
+        let settings = self.app.live();
+        let look = &settings.look;
+        json!({
+            "api": 1,
+            "id": self.device.id,
+            "ver": self.device.version,
+            "model": "AtomS3 Lite",
+            "hostname": HOSTNAME,
+            "state": summary.state,
+            "uptime": self.device.uptime_s,
+            "rssi": self.device.rssi,
+            "box": { "connected": summary.box_fps > 0.0, "fps": number(summary.box_fps) },
+            "wled": { "ok": summary.wled_ok, "leds": summary.wled_leds, "targets": settings.targets.len() },
+            "enabled": settings.enabled,
+            "look": {
+                "brightness": number(look.brightness),
+                "gamma": number(look.gamma),
+                "saturation": number(look.saturation),
+                "smoothing": number(look.smoothing),
+                "boost": number(look.boost),
+                "motion": look.motion,
+                "deadband": number(look.deadband),
+                "blackCut": look.black_cut,
+                "dither": look.dither,
+                "boxSpeed": look.box_speed,
+                "smoothOut": look.smooth_out,
+            },
+        })
+    }
+
+    fn update_info(&self) -> Value {
+        let slot = self.firmware.slot();
+        let settings = self.app.live();
+        let password = !settings.update_password.is_empty();
+        json!({
+            "enabled": settings.update_on && password,
+            "passSet": password,
+            "version": self.device.version,
+            "slot": slot.running,
+            "imageState": slot.state,
+            "maxBytes": slot.max_bytes,
+            "rolledBack": slot.rolled_back,
+            "busy": self.relay().updating(),
         })
     }
 
@@ -376,6 +515,16 @@ impl<S: Store> Server<'_, S> {
         json!({ "devices": devices })
     }
 
+    fn wifi_networks(&self) -> Value {
+        let mut networks: Vec<String> = Vec::new();
+        for name in self.network.wifi_networks() {
+            if !name.is_empty() && !networks.contains(&name) && networks.len() < MAX_NETWORKS {
+                networks.push(name);
+            }
+        }
+        json!({ "networks": networks })
+    }
+
     fn wled_info(&self, request: &Request<'_>) -> Result<Response, Response> {
         let host = host_query(request, "WLED address is too long")?;
         let info = wled::query(self.network, &host).map_err(|e| error(502, e))?;
@@ -409,14 +558,22 @@ impl<S: Store> Server<'_, S> {
     fn get(&self, request: &Request<'_>) -> Option<Result<Response, Response>> {
         let now = num::wrapping_ms(request.now_ms);
         let answer = match request.path {
+            "/" => Ok(page(request, &assets::INDEX, "text/html; charset=utf-8")),
+            "/style.css" => Ok(page(request, &assets::STYLE, "text/css")),
+            "/favicon.ico" => Ok(Response::new(204, Body::Empty)),
             "/api/config" => Ok(ok(self.app.config())),
             "/api/status" => Ok(ok(self.status(request.now_ms))),
+            "/api/ha" => Ok(ok(self.home_assistant(request.now_ms))),
             "/api/zones" => Ok(ok(self.synced().zones_json(now))),
             "/api/leds" => Ok(ok(self.synced().leds_json())),
-            "/api/diag" => Ok(Response {
-                attachment: Some(DIAGNOSTICS_FILE),
-                ..ok(self.diagnostics(request.now_ms))
-            }),
+            "/api/diag" => {
+                let mut response = ok(self.diagnostics(request.now_ms));
+                let file = "attachment; filename=\"fancy2wled-diagnostics.json\"";
+                response.headers.push(("Content-Disposition", file.to_owned()));
+                Ok(response)
+            }
+            "/api/ota" => Ok(ok(self.update_info())),
+            "/api/wifi/scan" => Ok(ok(self.wifi_networks())),
             "/api/wled/discover" => Ok(ok(self.wled_discover())),
             "/api/wled/info" => self.wled_info(request),
             "/api/govee/discover" => Ok(ok(json!({ "devices": govee::discover(self.network) }))),
@@ -475,7 +632,7 @@ impl<S: Store> Server<'_, S> {
         let answer = match path {
             "/api/test" => {
                 let pattern = doc.get("pattern").and_then(Value::as_str).unwrap_or("off");
-                let seconds = u32::try_from(number(&doc, "seconds", 20).clamp(1, 3600)).unwrap_or(1);
+                let seconds = u32::try_from(integer(&doc, "seconds", 20).clamp(1, 3600)).unwrap_or(1);
                 let rainbow = pattern == "rainbow";
                 // no target given: every target
                 let target = index(&doc, -1);
@@ -487,25 +644,25 @@ impl<S: Store> Server<'_, S> {
                 done()
             }
             "/api/mark" => {
-                let seconds = u32::try_from(number(&doc, "seconds", 8).clamp(0, 300)).unwrap_or(0);
+                let seconds = u32::try_from(integer(&doc, "seconds", 8).clamp(0, 300)).unwrap_or(0);
                 if let Some(target) = index(&doc, 0) {
                     self.synced().mark(target, &mark_blocks(&doc), seconds, now);
                 }
                 done()
             }
             "/api/zonemark" => {
-                let zone = u8::try_from(number(&doc, "zone", -1)).ok().filter(|&z| z < 24);
+                let zone = u8::try_from(integer(&doc, "zone", -1)).ok().filter(|&z| z < 24);
                 let Some(zone) = zone else {
                     return Some(Err(error(400, "zone must be 0 to 23")));
                 };
-                let seconds = u32::try_from(number(&doc, "seconds", 8).clamp(0, 60)).unwrap_or(0);
+                let seconds = u32::try_from(integer(&doc, "seconds", 8).clamp(0, 60)).unwrap_or(0);
                 let lit = self.synced().zone_mark(zone, seconds, now);
                 let total: usize = lit.iter().sum();
                 ok(json!({ "ok": true, "leds": total, "targets": lit }))
             }
             "/api/cal/begin" => self.finder_begin(&doc, now),
             "/api/cal/led" => {
-                let (start, count) = (number(&doc, "start", 0), number(&doc, "count", 0));
+                let (start, count) = (integer(&doc, "start", 0), integer(&doc, "count", 0));
                 self.synced().finder_light(start, count, flag(&doc, "alt"), now);
                 done()
             }
@@ -515,6 +672,24 @@ impl<S: Store> Server<'_, S> {
             }
         };
         Some(Ok(answer))
+    }
+
+    /// Joining a network: only from the setup access point, where nobody else is.
+    fn join_wifi(&mut self, request: &Request<'_>) -> Result<Response, Response> {
+        if !self.device.access_point {
+            return Err(error(
+                403,
+                "Wi-Fi can only be changed from the setup access point. Hold the button for 8 seconds to reset.",
+            ));
+        }
+        let doc = body(request)?;
+        self.app
+            .set_wifi(text(&doc, "ssid"), text(&doc, "pass"))
+            .map_err(|message| error(400, message))?;
+        Ok(Response {
+            after: After::Restart,
+            ..done()
+        })
     }
 
     fn settings_post(&mut self, request: &Request<'_>) -> Option<Result<Response, Response>> {
@@ -565,6 +740,7 @@ impl<S: Store> Server<'_, S> {
                     Err(message) => error(403, message),
                 }
             }),
+            "/api/wifi" => self.join_wifi(request),
             "/api/reboot" => self.protected(request).map(|_| Response {
                 after: After::Restart,
                 ..done()
@@ -591,7 +767,7 @@ impl<S: Store> Server<'_, S> {
         self.sync();
         match answer {
             Some(Ok(response) | Err(response)) => response,
-            None => error(404, "Not found"),
+            None => self.stray(),
         }
     }
 }

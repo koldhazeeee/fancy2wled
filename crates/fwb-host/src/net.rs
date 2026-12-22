@@ -7,13 +7,21 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use fwb_app::net::{GoveeSessions, GoveeState, Listener, Network, Wire};
+use fwb_app::relay::Now;
 
-/// The relay loop's socket.
-pub(crate) struct Udp(pub(crate) UdpSocket);
+/// The relay loop's socket, and the relay's clock.
+pub(crate) struct Udp {
+    pub(crate) socket: UdpSocket,
+    pub(crate) started: Instant,
+}
 
 impl Wire for Udp {
     fn send(&mut self, to: SocketAddrV4, data: &[u8]) -> bool {
-        self.0.send_to(data, to).is_ok()
+        self.socket.send_to(data, to).is_ok()
+    }
+
+    fn micros(&self) -> u32 {
+        Now::since_start(self.started.elapsed()).us
     }
 }
 
@@ -128,6 +136,10 @@ impl Network for HostNetwork {
 
     fn discover_wleds(&self) -> Vec<(String, Ipv4Addr)> {
         Vec::new() // no mDNS here: the board does this
+    }
+
+    fn wifi_networks(&self) -> Vec<String> {
+        Vec::new() // no Wi-Fi here either
     }
 }
 

@@ -1,0 +1,246 @@
+//! What the end-to-end test cannot reach on a PC: an upload that goes through (and the ways it must not), the setup
+//! access point's Wi-Fi form and its captive portal.
+
+use std::net::{Ipv4Addr, SocketAddrV4};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use fwb_core::image::{CHIP_ESP32S3, MARK};
+use serde_json::{Value, json};
+
+use crate::api::{After, Body, Device, Method, Request, Response, Server};
+use crate::net::{Listener, Network};
+use crate::relay::Relay;
+use crate::state::App;
+use crate::store::MemoryStore;
+use crate::update::{Firmware, Slot, Writer};
+
+const PASSWORD: &str = "test-password-1";
+
+struct NoNetwork;
+
+impl Network for NoNetwork {
+    fn http_get(&self, host: &str, path: &str, _: Duration) -> Option<Vec<u8>> {
+        let answer = match path {
+            "/json/info" => r#"{"ver":"0.15.0","name":"Shelf","leds":{"count":300,"rgbw":false,"fps":42}}"#,
+            _ => r#"{"on":true,"bri":90}"#,
+        };
+        (host == "wled.local").then(|| answer.as_bytes().to_vec())
+    }
+    fn http_post_json(&self, _: &str, _: &str, _: &str, _: Duration) -> bool {
+        false
+    }
+    fn resolve(&self, _: &str) -> Option<Ipv4Addr> {
+        None
+    }
+    fn connect_time(&self, _: &str, _: u16, _: Duration) -> Option<f32> {
+        None
+    }
+    fn send(&self, _: SocketAddrV4, _: &[u8]) -> bool {
+        false
+    }
+    fn listen(&self, _: u16) -> Option<Box<dyn Listener + '_>> {
+        None
+    }
+    fn sleep(&self, _: Duration) {}
+    fn now(&self) -> Duration {
+        Duration::ZERO
+    }
+    fn discover_wleds(&self) -> Vec<(String, Ipv4Addr)> {
+        Vec::new()
+    }
+    fn wifi_networks(&self) -> Vec<String> {
+        vec!["home".to_owned(), String::new(), "home".to_owned()]
+    }
+}
+
+/// A slot that keeps what was written and whether it was made the next image.
+#[derive(Default)]
+struct Flash {
+    written: Mutex<Vec<u8>>,
+    finished: Mutex<bool>,
+    pending: bool,
+}
+
+struct Write<'a>(&'a Flash);
+
+impl Writer for Write<'_> {
+    fn write(&mut self, data: &[u8]) -> Result<(), String> {
+        self.0.written.lock().unwrap().extend_from_slice(data);
+        Ok(())
+    }
+    fn finish(self: Box<Self>) -> Result<(), String> {
+        *self.0.finished.lock().unwrap() = true;
+        Ok(())
+    }
+}
+
+impl Firmware for Flash {
+    fn slot(&self) -> Slot {
+        Slot {
+            running: "app0".to_owned(),
+            state: if self.pending { "pending" } else { "valid" },
+            max_bytes: 20_000,
+            rolled_back: false,
+        }
+    }
+    fn begin(&self, _: usize) -> Result<Box<dyn Writer + '_>, String> {
+        Ok(Box::new(Write(self)))
+    }
+}
+
+struct Board {
+    app: App<MemoryStore>,
+    relay: Mutex<Relay>,
+    device: Device,
+}
+
+impl Board {
+    fn new() -> Self {
+        let mut app = App::new(MemoryStore::default());
+        app.save_from_page(&json!({ "ota": { "pass": PASSWORD, "enabled": true } }), 0)
+            .unwrap();
+        let relay = Mutex::new(Relay::new(app.relay_config()));
+        let device = Device {
+            version: "test".to_owned(),
+            id: "000000000000".to_owned(),
+            access_point: false,
+            ssid: String::new(),
+            ip: Ipv4Addr::LOCALHOST,
+            rssi: 0,
+            channel: 0,
+            heap: [0; 3],
+            stack_free: 0,
+            reset_code: 1,
+            uptime_s: 100,
+            mqtt_connected: false,
+            mqtt_error: String::new(),
+        };
+        Self { app, relay, device }
+    }
+
+    fn server<'a>(&'a mut self, flash: &'a Flash) -> Server<'a, MemoryStore> {
+        Server {
+            app: &mut self.app,
+            relay: &self.relay,
+            network: &NoNetwork,
+            firmware: flash,
+            device: &self.device,
+        }
+    }
+
+    fn upload(&mut self, flash: &Flash, password: &str, image: &[u8]) -> Response {
+        self.server(flash).update(Some(password), image.len(), 0, &mut &*image)
+    }
+
+    fn request(&mut self, method: Method, path: &str, body: &str) -> Response {
+        let flash = Flash::default();
+        let (path, query) = path.split_once('?').unwrap_or((path, ""));
+        self.server(&flash).handle(&Request {
+            method,
+            path,
+            query,
+            content_type: Some("application/json"),
+            password: None,
+            if_none_match: None,
+            body: body.as_bytes(),
+            now_ms: 0,
+        })
+    }
+}
+
+/// An application image for this board, with the mark unless `foreign`.
+fn image(foreign: bool) -> Vec<u8> {
+    let mut image = vec![0_u8; 9000];
+    image[0] = 0xE9;
+    image[12..14].copy_from_slice(&CHIP_ESP32S3.to_le_bytes());
+    image[32..36].copy_from_slice(&0xABCD_5432_u32.to_le_bytes());
+    if !foreign {
+        image[5000..5000 + MARK.len()].copy_from_slice(MARK);
+    }
+    image
+}
+
+fn error(response: &Response) -> String {
+    match &response.body {
+        Body::Json(value) => value["error"].as_str().unwrap_or_default().to_owned(),
+        _ => String::new(),
+    }
+}
+
+#[test]
+fn a_good_image_is_written_and_the_board_restarts() {
+    let (mut board, flash) = (Board::new(), Flash::default());
+    let image = image(false);
+    let response = board.upload(&flash, PASSWORD, &image);
+    assert_eq!((response.status, response.after), (200, After::Restart));
+    assert_eq!(*flash.written.lock().unwrap(), image);
+    assert!(*flash.finished.lock().unwrap());
+    assert!(board.relay.lock().unwrap().updating(), "the lights stay handed back");
+}
+
+#[test]
+fn uploads_that_must_not_go_through() {
+    let (mut board, flash) = (Board::new(), Flash::default());
+    let foreign = board.upload(&flash, PASSWORD, &image(true));
+    assert!(error(&foreign).starts_with("That file is not a Fancy2WLED firmware"));
+    assert!(!*flash.finished.lock().unwrap());
+    assert!(!board.relay.lock().unwrap().updating(), "streaming carries on");
+
+    let wrong = board.upload(&flash, "not the password", &image(false));
+    assert_eq!((wrong.status, error(&wrong).as_str()), (401, "Wrong update password."));
+    let text = board.upload(&flash, PASSWORD, &[b'x'; 500]);
+    assert!(error(&text).starts_with("That is not a firmware image"));
+    let mut cut = image(false);
+    cut.truncate(4000);
+    let short = board
+        .server(&flash)
+        .update(Some(PASSWORD), 9000, 0, &mut cut.as_slice());
+    assert_eq!(error(&short), "The upload was interrupted. Nothing was changed.");
+
+    let unconfirmed = Flash {
+        pending: true,
+        ..Flash::default()
+    };
+    board.device.uptime_s = 10;
+    let early = board.upload(&unconfirmed, PASSWORD, &image(false));
+    assert!(error(&early).ends_with("Try again in 35 seconds."), "{}", error(&early));
+    assert!(unconfirmed.written.lock().unwrap().is_empty());
+}
+
+#[test]
+fn wifi_is_joined_only_from_the_setup_access_point() {
+    let mut board = Board::new();
+    let refused = board.request(Method::Post, "/api/wifi", r#"{"ssid":"home","pass":"secret-99"}"#);
+    assert_eq!(refused.status, 403);
+    board.device.access_point = true;
+    let empty = board.request(Method::Post, "/api/wifi", r#"{"ssid":""}"#);
+    assert_eq!(empty.status, 400);
+    let joined = board.request(Method::Post, "/api/wifi", r#"{"ssid":"home","pass":"secret-99"}"#);
+    assert_eq!((joined.status, joined.after), (200, After::Restart));
+    assert_eq!(board.app.saved().ssid, "home");
+
+    // the captive portal: a stray request leads to the setup page
+    let stray = board.request(Method::Get, "/generate_204", "");
+    assert_eq!(stray.status, 302);
+    assert!(stray.headers.iter().any(|(k, v)| *k == "Location" && v.ends_with('/')));
+    let scan = board.request(Method::Get, "/api/wifi/scan", "");
+    let Body::Json(scan) = scan.body else {
+        panic!("not JSON");
+    };
+    assert_eq!(scan["networks"], Value::from(vec!["home"]));
+}
+
+#[test]
+fn a_wled_is_checked_from_the_address_box() {
+    let mut board = Board::new();
+    let found = board.request(Method::Get, "/api/wled/info?host=http%3A%2F%2Fwled.local%2F", "");
+    let Body::Json(found) = found.body else {
+        panic!("not JSON");
+    };
+    let want = json!({ "name": "Shelf", "ver": "0.15.0", "leds": 300, "rgbw": false, "on": true, "bri": 90 });
+    assert_eq!(found, want);
+    let gone = board.request(Method::Get, "/api/wled/info?host=other.local", "");
+    assert_eq!(gone.status, 502);
+    assert!(error(&gone).starts_with("Cannot reach WLED at other.local."));
+}

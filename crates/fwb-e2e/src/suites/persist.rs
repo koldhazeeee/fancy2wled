@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::sim::sync_box::distinct;
+use crate::sim::wait_for;
 use crate::state::settings_only;
 use crate::{Context, Res, wled_target};
 
@@ -238,16 +239,21 @@ fn follows_the_calibration(context: &mut Context, index: usize) -> Res<()> {
     context.board.preview(&preview)?;
     let zones = distinct();
     context.sync_box.show(zones);
-    let frame = context
-        .wled
-        .next_frame(0, start, Duration::from_secs(4))
-        .map_or_else(Vec::new, |f| f.data);
     let want: Vec<u8> = zones.iter().rev().flatten().copied().collect();
+    // the stream starts with the picture the relay still holds, so the calibrated one is waited for
+    let latest = || {
+        context
+            .wled
+            .frames_since(0, start)
+            .pop()
+            .map_or_else(Vec::new, |f| f.data)
+    };
+    let follows = wait_for(Duration::from_secs(4), || latest() == want);
     context.report.check(
         16,
         "LEDs follow the calibration",
-        frame == want,
-        format!("{} bytes", frame.len()),
+        follows,
+        format!("{} bytes", latest().len()),
     );
     context.sync_box.silence();
     context.board.revert()

@@ -445,6 +445,27 @@ impl<S: Store> App<S> {
         }
     }
 
+    /// The password check of a firmware upload (shared lockout with the setup page's).
+    pub fn check_update_password(&mut self, given: &str, now_ms: u64) -> Attempt {
+        self.lockout.attempt(given, &self.live.update_password, now_ms)
+    }
+
+    /// Saves the Wi-Fi network to join, from the setup access point.
+    ///
+    /// # Errors
+    ///
+    /// When the name or password cannot be a network's, or it could not be kept.
+    pub fn set_wifi(&mut self, ssid: &str, password: &str) -> Result<(), String> {
+        if ssid.is_empty() || ssid.len() > 32 || password.len() > 63 {
+            return Err("Enter the network name (and a password of at most 63 characters).".to_owned());
+        }
+        for s in [&mut self.saved, &mut self.live] {
+            ssid.clone_into(&mut s.ssid);
+            password.clone_into(&mut s.wifi_password);
+        }
+        self.save()
+    }
+
     /// The picture map of a target with an unsaved edit: how many of its LEDs follow each zone, and its LED count.
     ///
     /// # Errors

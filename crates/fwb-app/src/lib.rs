@@ -3,7 +3,9 @@
 
 pub mod api;
 mod apply;
+mod assets;
 mod govee;
+pub mod ha;
 mod json;
 pub mod net;
 mod num;
@@ -12,5 +14,16 @@ pub mod settings;
 pub mod state;
 pub mod store;
 mod tables;
+pub mod update;
 mod view;
+#[cfg(test)]
+mod web_tests;
 pub mod wled;
+
+/// Hands the settings to the relay when they changed.
+pub(crate) fn sync<S: store::Store>(app: &state::App<S>, relay: &std::sync::Mutex<relay::Relay>) {
+    let mut relay = relay.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if relay.generation() != app.generation() {
+        relay.configure(app.relay_config());
+    }
+}
