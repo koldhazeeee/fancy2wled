@@ -97,12 +97,21 @@ fn box_lock(context: &mut Context) -> Res<()> {
     context
         .report
         .check(3, "and not used", zones != json!(locked_out), &zones);
-    context
-        .board
-        .preview(&json!({ "box": { "host": context.board.own_ip.to_string() } }))?;
+    // a loopback address cannot be the box (the relay refuses it): on a PC server the filter is switched off instead,
+    // and accepting one address is checked on a board
+    let loopback = context.board.own_ip.is_loopback();
+    let allowed = if loopback {
+        println!("  accepting only one box address is checked on a board, not on this computer");
+        String::new()
+    } else {
+        context.board.own_ip.to_string()
+    };
+    context.board.preview(&json!({ "box": { "host": allowed } }))?;
     context.sync_box.send(&locked_out);
     let ok = zones_are(context, &locked_out);
-    context.report.check(3, "the right address is used", ok, "not decoded");
+    if !loopback {
+        context.report.check(3, "the right address is used", ok, "not decoded");
+    }
     let shown = context.board.status()?["box"]["sender"].clone();
     context.report.check(
         3,
@@ -141,16 +150,17 @@ fn start_and_stop(context: &mut Context) -> Res<()> {
         on.is_some(),
         format!("{seen:?}"),
     );
-    let frame = context.wled.next_frame(0, start, WAIT);
-    let colour = frame
-        .as_ref()
-        .map(|f| f.data.iter().take(3).copied().collect::<Vec<_>>());
-    context.report.check(
-        7,
-        "streams the picture",
-        colour == Some(vec![200, 100, 50]),
-        format!("{colour:?}"),
-    );
+    // the stream starts with the picture the relay still holds, so the new one is waited for
+    let latest = || {
+        context
+            .wled
+            .latest(0)
+            .map(|f| f.data.iter().take(3).copied().collect::<Vec<_>>())
+    };
+    let shown = wait_for(WAIT, || latest() == Some(vec![200, 100, 50]));
+    context
+        .report
+        .check(7, "streams the picture", shown, format!("{:?}", latest()));
 
     let stop = Instant::now();
     context.board.preview(&json!({ "relay": { "enabled": false } }))?;

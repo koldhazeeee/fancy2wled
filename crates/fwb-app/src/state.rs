@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::apply::{self, Applied, Guard, LOCKED, Source};
 use crate::json::{as_text, hex_digit};
+use crate::relay::Config;
 use crate::settings::{self, LayoutType, MAX_LEDS, MAX_TARGETS, Settings, Target};
 use crate::store::Store;
 use crate::{tables, view};
@@ -118,6 +119,16 @@ impl<S: Store> App<S> {
     #[must_use]
     pub const fn mqtt_generation(&self) -> u32 {
         self.mqtt_generation
+    }
+
+    /// The settings in use, for the relay.
+    #[must_use]
+    pub fn relay_config(&self) -> Config {
+        Config {
+            generation: self.generation,
+            settings: self.live.clone(),
+            tables: core::array::from_fn(|i| self.table(i)),
+        }
     }
 
     /// The store.

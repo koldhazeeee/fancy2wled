@@ -88,6 +88,10 @@ fraction.
   firmware saved the whole preview with it.
 - Two messages no longer mention the phone calibration: `There is no calibrated layout for this target.` and
   `The calibrated layout is for N LEDs. Change the count back.`
+- A Govee light's state from before the stream is recorded before the light is switched on, not after, so a restart at
+  any moment keeps it.
+- Markers on a switched-off target prepare it once, not on every pass of the relay loop.
+- The LED finder waits for a stream that is just starting before it reads what to hand back.
 
 ## Home Assistant
 

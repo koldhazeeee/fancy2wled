@@ -1,30 +1,61 @@
-//! The relay's settings and web API on a PC, for the end-to-end test without a board:
+//! The relay on a PC, for the end-to-end test without a board:
 //!
 //! ```text
-//! cargo run -p fwb-host -- [--port 8080] [--store settings.json]
-//! cargo run -p fwb-e2e -- 127.0.0.1:8080 --no-lights --only config --only persist
+//! cargo run -p fwb-host -- [--port 8080] [--store settings.json] [--address 127.0.0.1]
+//! cargo run -p fwb-e2e -- 127.0.0.1:8080
 //! ```
 //!
-//! It listens on this computer only. A restart request reloads the settings, which drops a preview.
+//! Everything (web, box port, lights) is on `--address`, by default this computer only. A restart request hands the
+//! lights back and starts the relay afresh with the saved settings.
+
+mod net;
+mod relay;
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, TcpListener, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use fwb_app::api::{self, After, Device, Method, Request};
+use fwb_app::api::{self, After, Device, Method, Request, Server};
+use fwb_app::relay::Relay;
 use fwb_app::state::App;
 use fwb_app::store::MemoryStore;
 use serde_json::Value;
+
+use crate::net::Udp;
+use crate::relay::Running;
 
 type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 struct Host {
     app: Mutex<App<MemoryStore>>,
-    device: Device,
-    started: Instant,
+    running: Arc<Running>,
+    address: Ipv4Addr,
+    /// When it last started, and whether that was a restart it was asked for.
+    started: Mutex<(Instant, bool)>,
     store_file: Option<PathBuf>,
+}
+
+impl Host {
+    /// The board's facts, as far as a PC has them.
+    fn device(&self) -> Device {
+        let (since, restarted) = *self.started.lock().unwrap_or_else(PoisonError::into_inner);
+        Device {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            id: "000000000000".to_owned(),
+            access_point: false,
+            ssid: String::new(),
+            ip: self.address,
+            rssi: 0,
+            channel: 0,
+            heap: [0; 3],
+            stack_free: 0,
+            // ESP-IDF's codes: 3 software restart, 1 power on
+            reset_code: if restarted { 3 } else { 1 },
+            uptime_s: since.elapsed().as_secs(),
+        }
+    }
 }
 
 fn load(path: Option<&Path>) -> Res<MemoryStore> {
@@ -39,6 +70,7 @@ fn load(path: Option<&Path>) -> Res<MemoryStore> {
 struct Received {
     method: Method,
     path: String,
+    query: String,
     content_type: Option<String>,
     password: Option<String>,
     body: Vec<u8>,
@@ -55,7 +87,8 @@ fn receive(stream: &TcpStream) -> Res<Option<Received>> {
         _ => return Ok(None),
     };
     let target = parts.next().ok_or("no path")?;
-    let path = target.split('?').next().unwrap_or_default().to_owned();
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let (path, query) = (path.to_owned(), query.to_owned());
     let (mut content_type, mut password, mut length) = (None, None, 0_usize);
     loop {
         let mut header = String::new();
@@ -79,10 +112,43 @@ fn receive(stream: &TcpStream) -> Res<Option<Received>> {
     Ok(Some(Received {
         method,
         path,
+        query,
         content_type,
         password,
         body,
     }))
+}
+
+fn answer(host: &Host, received: &Received) -> Res<api::Response> {
+    let request = Request {
+        method: received.method,
+        path: &received.path,
+        query: &received.query,
+        content_type: received.content_type.as_deref(),
+        password: received.password.as_deref(),
+        body: &received.body,
+        now_ms: host.running.millis(),
+    };
+    let mut app = host.app.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut server = Server {
+        app: &mut app,
+        relay: &host.running.relay,
+        network: &host.running.network,
+        device: &host.device(),
+    };
+    let response = server.handle(&request);
+    if response.after == After::Restart {
+        let mut wire = Udp(UdpSocket::bind((host.address, 0))?);
+        host.running.stop_all(&mut wire);
+        app.reload();
+        *host.running.lock() = Relay::new(app.relay_config());
+        host.running.hand_back();
+        *host.started.lock().unwrap_or_else(PoisonError::into_inner) = (Instant::now(), true);
+    }
+    if let Some(path) = host.store_file.as_deref().filter(|_| received.method == Method::Post) {
+        std::fs::write(path, serde_json::to_vec_pretty(&app.store().to_json())?)?;
+    }
+    Ok(response)
 }
 
 fn serve(host: &Host, mut stream: &TcpStream) -> Res<()> {
@@ -90,38 +156,23 @@ fn serve(host: &Host, mut stream: &TcpStream) -> Res<()> {
     let Some(received) = receive(stream)? else {
         return Ok(());
     };
-    let now_ms = u64::try_from(host.started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    let request = Request {
-        method: received.method,
-        path: &received.path,
-        content_type: received.content_type.as_deref(),
-        password: received.password.as_deref(),
-        body: &received.body,
-        now_ms,
-    };
-    let response = {
-        let mut app = host.app.lock().unwrap_or_else(PoisonError::into_inner);
-        let response = api::handle(&mut app, &host.device, &request);
-        if response.after == After::Restart {
-            app.reload();
-        }
-        if let Some(path) = host.store_file.as_deref().filter(|_| received.method == Method::Post) {
-            std::fs::write(path, serde_json::to_vec_pretty(&app.store().to_json())?)?;
-        }
-        response
-    };
+    let response = answer(host, &received)?;
     let reason = match response.status {
         200 => "OK",
         400 => "Bad Request",
         401 => "Unauthorized",
         403 => "Forbidden",
+        502 => "Bad Gateway",
         _ => "Not Found",
     };
+    let attachment = response.attachment.map_or_else(String::new, |file| {
+        format!("Content-Disposition: attachment; filename=\"{file}\"\r\n")
+    });
     let body = response.body.to_string();
     write!(
         stream,
         "HTTP/1.1 {} {reason}\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\
-         Connection: close\r\n\r\n{body}",
+         {attachment}Connection: close\r\n\r\n{body}",
         response.status,
         body.len()
     )?;
@@ -131,26 +182,27 @@ fn serve(host: &Host, mut stream: &TcpStream) -> Res<()> {
 fn run() -> Res<()> {
     let mut port = 8080_u16;
     let mut store_file = None;
+    let mut address = Ipv4Addr::LOCALHOST;
     let mut words = std::env::args().skip(1);
     while let Some(word) = words.next() {
         match word.as_str() {
             "--port" => port = words.next().ok_or("--port needs a number")?.parse()?,
             "--store" => store_file = Some(PathBuf::from(words.next().ok_or("--store needs a file")?)),
-            _ => return Err("usage: fwb-host [--port 8080] [--store settings.json]".into()),
+            "--address" => address = words.next().ok_or("--address needs an IPv4 address")?.parse()?,
+            _ => return Err("usage: fwb-host [--port 8080] [--store settings.json] [--address 127.0.0.1]".into()),
         }
     }
     let app = App::new(load(store_file.as_deref())?);
+    let listener = TcpListener::bind((address, port))?;
+    let running = relay::start(address, Relay::new(app.relay_config()))?;
     let host = Arc::new(Host {
         app: Mutex::new(app),
-        device: Device {
-            version: env!("CARGO_PKG_VERSION").to_owned(),
-            id: "000000000000".to_owned(),
-        },
-        started: Instant::now(),
+        running,
+        address,
+        started: Mutex::new((Instant::now(), false)),
         store_file,
     });
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
-    eprintln!("fwb-host on http://127.0.0.1:{port}/api/config");
+    eprintln!("fwb-host on http://{address}:{port}/api/status");
     for stream in listener.incoming().flatten() {
         let host = Arc::clone(&host);
         std::thread::spawn(move || {

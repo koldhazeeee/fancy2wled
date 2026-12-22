@@ -85,13 +85,38 @@ All 80 checks of those two sections pass. A real board's stored settings (179 ke
 into the PC server, give the same configuration as the C++ firmware gave for that board (291 values) and the same export
 apart from the firmware version. The firmware does not use `fwb-app` yet: that is stage 8.
 
+## Stage 6 results
+
+The relay is in `fwb-app` (`src/relay/`): box input, the output step, fades, TV off, the WLED and Govee jobs, the LED
+finder, markers, zone light, test pattern, hand-back before a restart, and the routes the setup page uses for them. It
+reaches the network through two small traits (`net.rs`), one that never blocks for the relay loop and one for the
+background jobs. `fwb-host` runs it with a receiver, a relay and a job thread.
+
+```text
+cargo run -p fwb-host
+cargo run -p fwb-e2e -- 127.0.0.1:8080 --only config --only output --only snapshots --only temporal ^
+    --only lifecycle --only govee --only persist --only reboot
+```
+
+245 checks pass, none fail, 31 of the 42 features. The 64 still pictures match the frames recorded from the C++
+firmware to within one level. Left for later: the setup page, Home Assistant and WLED discovery (stage 7), the board's
+own features (stage 8). On one computer the box cannot be locked to its (loopback) address, so that one check stays a
+board check; a unit test covers it.
+
+Changes to the test, all for a relay that answers within a millisecond: the start-up check leaves the lights parked,
+and "streams the picture" waits for the new colour (both relays first send the picture they still hold).
+
 ## Found while testing the C++ firmware
 
 - A normal save made while the setup page's live preview is on (*Pause*, *Save and connect* for MQTT) saves the preview
   too. Home Assistant and the button do not. Decided: the Rust firmware saves only what was asked (stage 5).
 - After many restarts while streaming, the board's remembered state of a Govee light was the stream's own (on, full)
-  instead of what the light was before, so it stayed on when streaming stopped. The cause is not established; stage 6
-  should make the record survive a restart at any moment.
+  instead of what the light was before, so it stayed on when streaming stopped. The record was written only after the
+  light had been switched on, so a restart in that second lost it. Stage 6 writes it before the light is touched.
+- Markers (or the finder on a Govee light) on a target that is switched off ask for it to be prepared and handed back
+  on every pass of the relay loop. Fixed in stage 6: it is prepared once.
+- *Find LEDs* pressed just as a stream starts can take the state of the stream before as what to hand back. Stage 6
+  lets the start finish first.
 
 ## Removed with the phone calibration
 
@@ -111,7 +136,7 @@ red/blue markers never used the camera and stay.
 | 3 | Smallest Rust firmware on the board: joins Wi-Fi from the stored settings, answers `/api/status` | uploaded through the C++ setup page, then C++ uploaded back through it; settings unchanged | done |
 | 4 | Core: layouts, colour pipeline, timing stages, helpers | every golden vector kind passes | done |
 | 5 | Settings: model, flash keys, validation, config, export and import | the configuration tests pass on the PC | done |
-| 6 | Relay: WLED and Govee outputs, TV off, fades, test pattern, markers, finder | the relay tests pass on the PC | |
+| 6 | Relay: WLED and Govee outputs, TV off, fades, test pattern, markers, finder | the relay tests pass on the PC | done |
 | 7 | Web API, setup page without phone calibration, MQTT and Home Assistant | the whole end-to-end test passes on the PC | |
 | 8 | Firmware: setup access point, mDNS, LED, button, updates | the whole end-to-end test passes on the board | |
 | 9 | Speed pass and a day-long soak | the targets below, measured | |

@@ -117,8 +117,8 @@ fn reachable(context: &Context) -> Res<bool> {
         let pixels = context.wled.next_frame(0, start, Duration::from_secs(5)).is_some();
         let request = sim::wait_for(Duration::from_secs(5), || context.wled.requests_since(start) > 0);
         if pixels && request {
-            context.sync_box.silence();
-            context.board.revert()?;
+            // parked like between suites, so the first one starts a fresh stream of its own
+            context.park()?;
             return Ok(true);
         }
         if !told {

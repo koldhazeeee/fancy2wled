@@ -43,7 +43,9 @@ name = "fwb-host"
 version = "0.6.0-dev"
 dependencies = [
  "fwb-app",
+ "fwb-core",
  "serde_json",
+ "ureq",
 ]
 
 [[package]]

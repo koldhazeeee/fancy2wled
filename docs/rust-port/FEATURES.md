@@ -15,8 +15,8 @@ lights stop following the TV, Home Assistant loses the board for part of it, and
 cargo run -p fwb-e2e -- <board address>              # everything
 cargo run -p fwb-e2e -- <board address> --no-flash   # only what writes nothing to the board's flash
 cargo run -p fwb-e2e -- <board address> restore      # put the settings back after an interrupted run
-cargo run -p fwb-host                                # the Rust settings and web API on this PC, then:
-cargo run -p fwb-e2e -- 127.0.0.1:8080 --no-lights --only config --only persist
+cargo run -p fwb-host                                # the Rust relay and web API on this PC, then:
+cargo run -p fwb-e2e -- 127.0.0.1:8080               # everything (parts not ported yet fail)
 ```
 
 `--record` saves the exact LED data of the still-picture tests to `crates/fwb-e2e/snapshots/output.json`; record it
@@ -28,39 +28,39 @@ the run is kept in `target/e2e/`.
 | # | feature | checked by | C++ | Rust |
 |---|---|---|---|---|
 | **Sync Box input** | | | | |
-| 1 | Decode both boxes' frames, all key sizes | auto | pass | |
-| 2 | Ignore damaged and foreign datagrams; count them; diagnostics file | auto | pass | |
-| 3 | Only accept one box address; report others | auto | pass | |
-| 4 | Mirror left and right | auto | pass | |
-| 5 | Box zones: first and newer box | auto | pass | |
-| 6 | Box speed detection; scene cuts; arrival statistics | auto | pass | |
+| 1 | Decode both boxes' frames, all key sizes | auto | pass | pass on the PC |
+| 2 | Ignore damaged and foreign datagrams; count them; diagnostics file | auto | pass | pass on the PC |
+| 3 | Only accept one box address; report others | auto | pass | pass on the PC; one-box lock by unit test |
+| 4 | Mirror left and right | auto | pass | pass on the PC |
+| 5 | Box zones: first and newer box | auto | pass | pass on the PC |
+| 6 | Box speed detection; scene cuts; arrival statistics | auto | pass | pass on the PC |
 | **WLED output** | | | | |
-| 7 | DDP RGB and RGBW, offsets, chunking, push flag, sequence | auto | pass | |
-| 8 | Keep-alive for a still picture; nothing when unchanged | auto | pass | |
-| 9 | Turn on and set brightness at start; hand back at stop | auto | pass | |
-| 10 | Two targets on one WLED hand back once | auto | pass | |
-| 11 | Up to four targets, 2000 LEDs; add and remove | auto | pass | |
+| 7 | DDP RGB and RGBW, offsets, chunking, push flag, sequence | auto | pass | pass on the PC |
+| 8 | Keep-alive for a still picture; nothing when unchanged | auto | pass | pass on the PC |
+| 9 | Turn on and set brightness at start; hand back at stop | auto | pass | pass on the PC |
+| 10 | Two targets on one WLED hand back once | auto | pass | pass on the PC |
+| 11 | Up to four targets, 2000 LEDs; add and remove | auto | pass | pass on the PC |
 | 12 | Names resolved, and followed when the address changes | hand | by hand, not done | |
 | **Layouts** | | | | |
-| 13 | Straight run: side, direction, TV part | auto | pass | |
-| 14 | Loop: corner, direction, sides, shift | auto | pass | |
-| 15 | Single colour: four modes, five zone sets | auto | pass | |
-| 16 | Stored calibrated table | auto | pass | |
-| 17 | Smooth beyond the TV; zone edge sharpness; picture map and usage | auto | pass | |
+| 13 | Straight run: side, direction, TV part | auto | pass | pass on the PC |
+| 14 | Loop: corner, direction, sides, shift | auto | pass | pass on the PC |
+| 15 | Single colour: four modes, five zone sets | auto | pass | pass on the PC |
+| 16 | Stored calibrated table | auto | pass | pass on the PC |
+| 17 | Smooth beyond the TV; zone edge sharpness; picture map and usage | auto | pass | pass on the PC |
 | **Look** | | | | |
-| 18 | Brightness, gamma, saturation, temperature, vibrance, box levels | auto | pass | |
-| 19 | Per target: brightness, saturation, white balance, vivid, linear light, blur, dark outside | auto | pass | |
-| 20 | Smoothing over time; Reaction boost; output rate | auto | pass | |
-| 21 | Motion smoothing; adaptive smoothing; Predict between packets; snap on cuts | auto | pass | |
-| 22 | Black cut-off, hold steady, dither, limit flashes, fade in and out | auto | pass | |
+| 18 | Brightness, gamma, saturation, temperature, vibrance, box levels | auto | pass | pass on the PC |
+| 19 | Per target: brightness, saturation, white balance, vivid, linear light, blur, dark outside | auto | pass | pass on the PC |
+| 20 | Smoothing over time; Reaction boost; output rate | auto | pass | pass on the PC |
+| 21 | Motion smoothing; adaptive smoothing; Predict between packets; snap on cuts | auto | pass | pass on the PC |
+| 22 | Black cut-off, hold steady, dither, limit flashes, fade in and out | auto | pass | pass on the PC |
 | **Behaviour** | | | | |
-| 23 | TV off: do nothing, hand back, switch off | auto | pass | |
-| 24 | Box silent: hand back; pause and resume | auto | pass | |
-| 25 | Test pattern, markers, light a zone, LED finder | auto | pass | |
-| 26 | Lights handed back before a restart or update | auto | pass | |
+| 23 | TV off: do nothing, hand back, switch off | auto | pass | pass on the PC |
+| 24 | Box silent: hand back; pause and resume | auto | pass | pass on the PC |
+| 25 | Test pattern, markers, light a zone, LED finder | auto | pass | pass on the PC |
+| 26 | Lights handed back before a restart or update | auto | pass | pass on the PC |
 | **Govee** | | | | |
-| 27 | Discover and check a light | auto | pass | |
-| 28 | Stream per segment, rate limit, restore state, restore after restart | auto | pass | |
+| 27 | Discover and check a light | auto | pass | pass on the PC |
+| 28 | Stream per segment, rate limit, restore state, restore after restart | auto | pass | pass on the PC |
 | **Web** | | | | |
 | 29 | Setup page and stylesheet, compression, ETag, 304 | auto | pass | |
 | 30 | Status, Home Assistant summary, zones, live lights | auto | pass | |
@@ -75,7 +75,7 @@ the run is kept in `target/e2e/`.
 | 37 | Setup access point, captive portal, Wi-Fi scan and save | hand | scan passes; setup by hand, not done | |
 | 38 | Status LED colours; button tap and factory reset | hand | by hand, not done | |
 | 39 | Update over Wi-Fi: password, lockout, bad files, rollback | auto + hand | automatic part passes | |
-| 40 | Reboot, factory reset, reset reason | auto + hand | automatic part passes | |
+| 40 | Reboot, factory reset, reset reason | auto + hand | automatic part passes | restart passes on the PC |
 | **Upgrade** | | | | |
 | 41 | C++ -> Rust over Wi-Fi keeps every setting | hand (needs the update password) | pass | first firmware |
 | 42 | Rust -> C++ keeps every setting | hand (needs the update password) | pass | first firmware |

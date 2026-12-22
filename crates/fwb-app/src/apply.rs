@@ -1,6 +1,8 @@
 //! Applying a settings request to a copy of the settings and checking it. Nothing is committed here. The error texts
 //! are part of the compatibility contract (`src/settings.cpp`).
 
+use std::net::Ipv4Addr;
+
 use fwb_core::auth::{Attempt, Lockout};
 use fwb_core::host;
 use serde_json::Value;
@@ -48,12 +50,16 @@ fn trimmed(text: &str) -> String {
 }
 
 /// A literal IPv4 address as Arduino read them (leading zeros allowed).
-pub(crate) fn literal_address(text: &str) -> bool {
-    let parts: Vec<&str> = text.split('.').collect();
-    parts.len() == 4
-        && parts
-            .iter()
-            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok_and(|v| v <= 255))
+pub(crate) fn address(text: &str) -> Option<Ipv4Addr> {
+    let mut octets = [0; 4];
+    let mut parts = text.split('.');
+    for octet in &mut octets {
+        let part = parts
+            .next()
+            .filter(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))?;
+        *octet = part.parse::<u8>().ok()?;
+    }
+    parts.next().is_none().then(|| Ipv4Addr::from(octets))
 }
 
 fn apply_identity(t: &mut Target, x: &Value) -> Checked {
@@ -139,7 +145,7 @@ fn apply_output(t: &mut Target, w: &Value) -> Checked {
         // a Govee light: found by IP address, streamed as a few segments, brightness in percent
         t.start = 0;
         t.white_min = false;
-        if !t.host.is_empty() && !literal_address(&t.host) {
+        if !t.host.is_empty() && address(&t.host).is_none() {
             return refuse("A Govee light is addressed by its IP address (for example 192.168.1.60), not a name.");
         }
         if t.count > MAX_SEGMENTS {
