@@ -159,6 +159,19 @@ fn other_reads(context: &mut Context) -> Res<()> {
     context
         .report
         .check(34, "WLED discovery", wleds["devices"].is_array(), &wleds);
+    // the C++ firmware answers these to anyone: only the Rust one is asked to refuse them
+    let version = context.board.status()?["ver"].as_str().unwrap_or_default().to_owned();
+    if !version.starts_with("0.5") {
+        for path in ["/api/wifi/scan", "/api/wled/discover", "/api/govee/discover"] {
+            let bare = context.board.get(path)?;
+            context.report.check(
+                33,
+                &format!("{path} is refused to another page"),
+                bare.status == 403,
+                bare.status,
+            );
+        }
+    }
     Ok(())
 }
 

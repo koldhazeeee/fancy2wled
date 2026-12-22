@@ -51,6 +51,9 @@ pub struct Request<'a> {
     pub password: Option<&'a str>,
     /// The `If-None-Match` header.
     pub if_none_match: Option<&'a str>,
+    /// The `X-Fwb-Page` header was sent. The setup page sends it with its look-ups; a page of another site cannot, as a
+    /// browser asks the relay's leave before adding a header of its own, and the relay gives none.
+    pub from_page: bool,
     /// The body.
     pub body: &'a [u8],
     /// Milliseconds since start.
@@ -101,6 +104,15 @@ fn local_name(host: &str) -> bool {
             || !name.contains('.')
             || LOCAL_ENDINGS.iter().any(|ending| name.ends_with(ending)))
 }
+
+/// The requests that make the relay search the network or ask a device something.
+const LOOK_UPS: [&str; 5] = [
+    "/api/wifi/scan",
+    "/api/wled/discover",
+    "/api/wled/info",
+    "/api/govee/discover",
+    "/api/govee/info",
+];
 
 /// Turns a request away before it is read when a page of another site may be behind it, using the browser of someone at
 /// home: it came under a public name, or a browser says which page sent it and that is not the relay's own.
@@ -643,6 +655,14 @@ impl<S: Store> Server<'_, S> {
     }
 
     fn get(&self, request: &Request<'_>) -> Option<Result<Response, Response>> {
+        // these make the relay scan or ask devices, so another site must not be able to set them off: a browser sends
+        // no `Origin` with a plain request such as a picture's address, so `foreign` cannot tell those apart
+        if LOOK_UPS.contains(&request.path) && !request.from_page {
+            return Some(Err(error(
+                403,
+                "Refused: this look-up is for the setup page. Reload it, or send the header X-Fwb-Page.",
+            )));
+        }
         let now = num::wrapping_ms(request.now_ms);
         let answer = match request.path {
             "/" => Ok(page(request, &assets::INDEX, "text/html; charset=utf-8")),

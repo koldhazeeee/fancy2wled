@@ -71,6 +71,8 @@ function createDevice(opts) {
     }
     if (req.method === 'GET') {
       calls.push('GET ' + p);
+      // as the board: the searches and the questions to devices are answered only to the page's own requests
+      if (/^\/api\/(wifi\/scan|(wled|govee)\/(discover|info))$/.test(p) && !req.headers['x-fwb-page']) return json(res, 403, { error: 'Refused: this look-up is for the setup page.' });
       if (p === '/api/status') {
         if (state.refuse) return json(res, 403, { error: state.refuse });
         // a name points to some address (192.0.2.51) unless the test says it was not found yet; an IP address is its own address

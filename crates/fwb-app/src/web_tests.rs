@@ -142,6 +142,7 @@ impl Board {
             content_type: Some("application/json"),
             password: None,
             if_none_match: None,
+            from_page: true,
             body: body.as_bytes(),
             now_ms: 0,
             source: Source::default(),
@@ -256,6 +257,7 @@ impl Board {
                 content_type: Some(content_type),
                 password: None,
                 if_none_match: None,
+                from_page: false,
                 body: b"{}",
                 now_ms: 0,
                 source,
@@ -353,4 +355,21 @@ fn an_upload_waits_out_a_slow_network() {
         assert_eq!(response.status == 200, goes_through, "{stalls}: {}", error(&response));
         assert_eq!(*flash.finished.lock().unwrap(), goes_through);
     }
+}
+
+#[test]
+fn another_sites_plain_request_cannot_set_off_a_look_up() {
+    let mut board = Board::new();
+    // what a picture's address on another page brings: no `Origin`, and no header of the page's own
+    for path in [
+        "/api/wifi/scan",
+        "/api/wled/discover",
+        "/api/wled/info",
+        "/api/govee/discover",
+        "/api/govee/info",
+    ] {
+        assert_eq!(board.from(Method::Get, path, "", Source::default()), 403, "{path}");
+    }
+    // plain reads set nothing off
+    assert_eq!(board.from(Method::Get, "/api/status", "", Source::default()), 200);
 }

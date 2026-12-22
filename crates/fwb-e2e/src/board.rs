@@ -106,8 +106,13 @@ impl Board {
         self.get_with(path, &[])
     }
 
+    /// GET as the setup page sends it, which the searches and the questions to devices need.
+    pub(crate) fn get_as_page(&self, path: &str) -> Res<Reply> {
+        self.get_with(path, &[("X-Fwb-Page", "1")])
+    }
+
     pub(crate) fn get_json(&self, path: &str) -> Res<Value> {
-        let reply = self.get(path)?;
+        let reply = self.get_as_page(path)?;
         if reply.status != 200 {
             return Err(format!("GET {path} answered {}", reply.status).into());
         }

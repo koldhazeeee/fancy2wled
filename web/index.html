@@ -417,7 +417,7 @@ input[type=range].wide{width:100%}
   }
   async function j(path,body,again){
     var h={'Content-Type':'application/json'};if(pw())h['X-Fwb-Password']=pw();
-    var opt=body===undefined?{}:{method:'POST',headers:h,body:JSON.stringify(body)};
+    var opt=body===undefined?{headers:{'X-Fwb-Page':'1'}}:{method:'POST',headers:h,body:JSON.stringify(body)};   /* the relay searches and asks devices only for a request with this header: another site's page cannot add it */
     var r=await fetch(path,opt),t=await r.text(),d={};try{d=JSON.parse(t);}catch(e){}
     if(r.status===401&&d.auth&&!again){try{sessionStorage.removeItem('fwbPw');}catch(e){}if(await askPw(d.error||'This setup page has a password.'))return j(path,body,true);}
     if(!r.ok){var x=new Error(d.error||('HTTP '+r.status));x.answered=true;throw x;}return d;

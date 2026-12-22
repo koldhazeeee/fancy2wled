@@ -105,6 +105,7 @@ fn handle(
     let password = header("X-Fwb-Password");
     let update_password = header("X-Update-Password");
     let if_none_match = header("If-None-Match");
+    let from_page = header("X-Fwb-Page").is_some();
     let (host, origin) = (header("Host"), header("Origin"));
     let source = Source {
         host: host.as_deref(),
@@ -154,6 +155,7 @@ fn handle(
                 content_type: content_type.as_deref(),
                 password: password.as_deref(),
                 if_none_match: if_none_match.as_deref(),
+                from_page,
                 body: &body,
                 now_ms,
                 source,

@@ -35,7 +35,7 @@ fn check_and_scan(context: &mut Context) -> Res<()> {
         ours,
         format!("{} devices", found["devices"].as_array().map_or(0, Vec::len)),
     );
-    let name = context.board.get("/api/govee/info?host=not-an-ip")?;
+    let name = context.board.get_as_page("/api/govee/info?host=not-an-ip")?;
     context
         .report
         .check(27, "a name is refused", name.status == 502, name.status);

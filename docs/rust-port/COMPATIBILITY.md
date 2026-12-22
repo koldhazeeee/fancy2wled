@@ -100,6 +100,9 @@ fraction.
   answered only when the relay is reached by an IP address, a name without a dot, or a home network's name (`.local`,
   `.lan`, `.home`, `.home.arpa`, `.internal`, `.localdomain`, `.fritz.box`, `.attlocal.net`,
   `.mynetworksettings.com`, `.speedport.ip`). Anything else gets 403, and the setup page says why.
+- The searches and the questions to devices (`/api/wifi/scan`, `/api/wled/discover`, `/api/wled/info`,
+  `/api/govee/discover`, `/api/govee/info`) need the header `X-Fwb-Page`, which the setup page sends: a browser gives no
+  `Origin` with a plain request, so another site could otherwise set them off. A script that calls them must send it too.
 - JSON from the network is limited in nesting and size, and a WLED's reply to 24 KB: the board would restart otherwise.
 - After the hand-back before a restart nothing is started again.
 - While the board is off the network the relay leaves the lights as they are, and it rejoins at once.
