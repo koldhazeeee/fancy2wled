@@ -32,7 +32,7 @@ jobs:
           [ -s changes.md ] || { echo "::error::CHANGELOG.md has no section for $ver (add a '## $ver - date' heading and its list, then tag again)"; exit 1; }
           cat changes.md
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: firmware-rust
           path: dist
