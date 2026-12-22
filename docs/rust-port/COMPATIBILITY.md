@@ -1,0 +1,85 @@
+# Compatibility contract: C++ <-> Rust
+
+What the Rust firmware must keep, so that a board can be updated over Wi-Fi, keep its settings, and be taken back.
+
+## Flash layout
+
+The installed bootloader and partition table are not replaced by a Wi-Fi update. The table is Arduino's `default_8MB.csv`:
+
+| name | offset | size |
+|---|---|---|
+| nvs (settings) | 0x9000 | 0x5000 |
+| otadata | 0xe000 | 0x2000 |
+| app0 | 0x10000 | 0x330000 |
+| app1 | 0x340000 | 0x330000 |
+| spiffs (unused) | 0x670000 | 0x180000 |
+| coredump | 0x7F0000 | 0x10000 |
+
+## Update images
+
+The C++ firmware only accepts an upload that:
+
+- starts with byte `0xE9` and carries chip id 9 (ESP32-S3) at offset 12;
+- has the application descriptor magic `0xABCD5432` at offset 32;
+- contains the text `FANCY2WLED-IMAGE-MARK-1` anywhere;
+- is at most 0x330000 bytes.
+
+The Rust image must meet all four, and apply the same checks to what is uploaded to it.
+
+The installed bootloader has **rollback** switched on: a new image stays *pending* until the application confirms it, and
+a restart before that brings the old firmware back. The Rust firmware confirms itself after 45 s of running, and refuses
+another update until then.
+
+## Settings in flash (NVS)
+
+Namespace `fwb`. Types as Arduino's `Preferences` wrote them: **i32** = `int`, **u8** = `bool`, **str** = string,
+**f32** = a 4-byte little-endian **blob** (not an NVS number).
+
+| keys | type |
+|---|---|
+| `nT` | i32 |
+| `kBri` `kGam` `kSat` `kSmo` `kBoost` `kDead` | f32 |
+| `kMot` `kAdp` `kFade` `kFlash` `kBcut` `kBsp` `kLvl` `kTmp` `kVib` `kOut` `fps` | i32 |
+| `kSnap` `kPred` `kDith` `enabled` | u8 |
+| `tvMode` `tvSecs` | i32 |
+| `mqOn` `perf` `otaOn` `boxMir` | u8 |
+| `mqPort` `mqAmb` `boxLay` | i32 |
+| `mqHost` `mqUser` `mqPass` `mqBase` `mqDisc` `otaPass` `pgPass` `boxHost` `ssid` `pass` | str |
+
+Per target. Target 0 uses the bare name; targets 1 to 3 append the number (`wHost`, `wHost1`, ...).
+
+| keys | type |
+|---|---|
+| `tName` `wHost` | str |
+| `tKind` `lSharp` `tBlur` `wStart` `wCount` `wBri` `lType` `lEdge` `lSf` `lSl` `lCorner` `lS0` `lS1` `lS2` `lS3` `lShift` `lSgl` `lSgz` | i32 |
+| `tOn` `lVivid` `tDark` `wOn` `wRestore` `whiteMin` `lRight` `lCcw` `tLin` | u8 |
+| `tSat` `tTrim` `tWr` `tWg` `tWb` | f32 |
+| `tbl4` (calibrated layout, 4 bytes per LED: zone a, zone b, blend, distance) | blob |
+
+Defaults and clamping are those of `loadTarget()` / `loadFromFlash()` in `src/settings.cpp`. A missing key means the
+default. Writing uses the same types, so the C++ firmware can read what the Rust one saved.
+
+Namespace `fwbgv` (a Govee light's state from before the stream, kept across restarts), per target number `t`:
+`h<t>` str (address), `o<t>` i32 (on), `b<t>` i32 (brightness), `c<t>` i32 (`r << 16 | g << 8 | b`).
+
+Namespace `fwb_tls` (the phone calibration's certificate) is left alone, and erased by a factory reset.
+
+## Network
+
+- Name `fancy2wled.local`; mDNS services `_http._tcp` 80 and `_fancy2wled._tcp` 80 with TXT `id` and `ver`.
+- Setup access point `Fancy2WLED-Setup`, address 192.168.5.5, open, with a captive portal.
+- Device id: the 12 hex digits of the efuse MAC, as `deviceId()` formats them. Home Assistant entities hang off it.
+- UDP 19875 in (Sync Box), UDP 4048 out (DDP), Govee LAN API on 4001 / 4002 / 4003.
+
+## Web API
+
+Same paths, methods, JSON fields, status codes and error texts as `src/webserver.cpp`, except the removed phone
+calibration routes (see [PLAN.md](PLAN.md)). `/api/status` keeps `https` and `features.phoneCal`, both `false`.
+POSTs must be `application/json`. The page password travels in `X-Fwb-Password` or in the body's `auth`.
+
+The export file stays `"format": "fancy2wled-config"`, version 2; versions 1 and 2 import, with their tables.
+
+## Home Assistant
+
+Same base topic (`fancy2wled/<last 4 of the id, lower case>` unless set), state JSON, command topics, discovery topics and
+`unique_id`s as `src/mqtt_ha.cpp`, so entities, names and automations survive the update.

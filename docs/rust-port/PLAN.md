@@ -1,0 +1,95 @@
+# Rust port: plan
+
+The firmware is being rewritten in Rust on the `rust` branch. The C++ firmware stays in the tree, and keeps building,
+until the Rust one passes the same end-to-end test on the same board: it is the reference.
+
+## Goals
+
+1. Every feature of 0.5.4, **except the phone-camera calibration**, which is removed.
+2. A board running the C++ firmware updates to the Rust one from the setup page (*Firmware updates*) and keeps every
+   setting, and can be taken back the same way. See [COMPATIBILITY.md](COMPATIBILITY.md).
+3. Strict Rust.
+4. Measurably faster and leaner than the C++ firmware.
+
+## Decisions
+
+**Framework: `esp-idf-svc` (Rust `std` on top of ESP-IDF).** It reads the flash settings the C++ firmware wrote, and uses
+the same firmware-update and rollback machinery as the installed bootloader, plus ESP-IDF's Wi-Fi, mDNS, MQTT and HTTP.
+The alternative, `esp-hal` (no operating system), is the one Espressif itself maintains, but each of those would have to be
+rebuilt, and reading the old settings would be the biggest risk. `fwb-core` is `no_std`, so it could move later.
+
+**Versions** (newest stable releases when the port started; pinned, and raised on purpose):
+
+| what | version |
+|---|---|
+| Rust, host crates | 1.100.1 |
+| Rust, ESP32-S3 (Espressif's Xtensa fork) | 1.100.0.0 |
+| `esp-idf-svc` / `esp-idf-hal` / `esp-idf-sys` | 0.54.2 / 0.48.0 / 0.39.0 |
+| ESP-IDF | 6.1.1 |
+| `espup` / `espflash` | 0.19.0 / 4.7.0 |
+
+**Layout**
+
+| path | holds |
+|---|---|
+| `crates/fwb-core` | pure logic: frames, layouts, colour, timing, packets. `no_std`, no I/O, no allocation |
+| `crates/fwb-app` | settings, web API, relay state machine, MQTT; talks to the platform through traits |
+| `crates/fwb-host` | runs `fwb-app` on a PC, for tests without a board |
+| `crates/fwb-e2e` | the black-box end-to-end test |
+| `firmware/` | ESP32-S3 glue: Wi-Fi, flash settings, sockets, web server, LED, button, updates |
+
+**Strictness.** `unsafe` is forbidden in every crate under `crates/`. Clippy's `pedantic` set is an error. `unwrap`,
+`expect`, `panic!` and slice indexing are errors outside tests, because a panic restarts the board. An exception needs
+`#[expect(..., reason = "...")]`. In `firmware/`, `unsafe` is only for an ESP-IDF call with no safe wrapper, each with a
+`// SAFETY:` comment.
+
+**Commits.** One per step on `rust`, and only with `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` green.
+
+## Removed with the phone calibration
+
+`/calibrate`, `/screen`, `analysis.js`, `calibration.js`, `/api/screen`, `/api/cal/screen`, `/api/map`, the HTTPS server
+and its certificate (with the `_https._tcp` mDNS entry), the `atoms3-phonecal` build.
+
+Kept: calibrated layouts already stored on a board keep working and keep exporting and importing. The LED finder and the
+red/blue markers never used the camera and stay.
+
+## Stages
+
+| # | stage | done when | state |
+|---|---|---|---|
+| 0 | Workspace, strict lints, CI job | format, lint and tests pass | done |
+| 1 | Core: frame decoding and DDP headers | golden vectors pass | done |
+| 2 | End-to-end test, run against the **C++** firmware | every row of [FEATURES.md](FEATURES.md) passes, or is a written manual step | next |
+| 3 | Smallest Rust firmware on the board: joins Wi-Fi from the stored settings, answers `/api/status` | uploaded through the C++ setup page, then C++ uploaded back through it; settings unchanged | |
+| 4 | Core: layouts, colour pipeline, timing stages, helpers | every golden vector kind passes | |
+| 5 | Settings: model, flash keys, validation, config, export and import | the configuration tests pass on the PC | |
+| 6 | Relay: WLED and Govee outputs, TV off, fades, test pattern, markers, finder | the relay tests pass on the PC | |
+| 7 | Web API, setup page without phone calibration, MQTT and Home Assistant | the whole end-to-end test passes on the PC | |
+| 8 | Firmware: setup access point, mDNS, LED, button, updates | the whole end-to-end test passes on the board | |
+| 9 | Speed pass and a day-long soak | the targets below, measured | |
+| 10 | Release: CI builds the image, docs updated, C++ removed | | |
+
+Stage 3 is early on purpose: booting a new ESP-IDF application on the old bootloader is the biggest risk.
+
+## Performance targets
+
+Baseline figures are from the C++ firmware on the board (`bench/results/board-after.json`, [PERFORMANCE.md](../PERFORMANCE.md)).
+
+| what | C++ 0.5.4 | target | how |
+|---|---|---|---|
+| Colour work, one tick of 266 LEDs (plain / everything on) | 164 / 676 us | half | fixed-point pipeline; measured per function on the board |
+| Sync Box frame read -> packet to a WLED handed to the network | about 3 ms | under 1 ms | relay alone on its core, no lock held across network or flash |
+| Free heap while streaming | about 170 KB | not lower | |
+| Setup page answer while streaming | to be measured in stage 2 | half | web server on the other core |
+
+What the firmware cannot change: the box's own smoothing, and the access point delivering its packets in bursts about
+every 100 ms. Those are most of the delay you can see, so a faster firmware alone will not look dramatically different.
+LLVM's Xtensa backend is also younger than GCC's, so the first Rust build may be slower until it is tuned; the figures
+above are accepted only when measured.
+
+## Building on Windows
+
+Espressif publishes the Xtensa compiler for Windows only for the MSVC toolchain, so building the firmware needs the
+*Visual Studio Build Tools* (C++ workload). The host crates build with the `x86_64-pc-windows-gnu` toolchain and do not
+need them. ESP-IDF does not accept spaces in build paths, so the firmware's target directory has to be a short path
+outside a folder such as this one.
