@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use super::jobs::Kind;
 use super::{MarkBlock, Now, Relay};
 use crate::net::{GoveeSessions, GoveeState, Listener, Network, Wire};
 use crate::state::App;
@@ -97,6 +98,55 @@ fn a_stream_does_not_start_while_the_finder_reads_the_wled() {
     relay.finder_hold(0, false);
     relay.step(at(200), &mut Sent::default());
     assert!(relay.changing(0), "the stream starts once the hold is lifted");
+}
+
+/// A relay streaming to one WLED.
+fn streaming() -> (Relay, Sent) {
+    let mut relay = relay(&json!({ "wled": { "host": "192.0.2.30", "count": 10 } }));
+    let mut sent = Sent::default();
+    relay.datagram(&frame([200; 3]), Ipv4Addr::new(192, 0, 2, 9), at(100));
+    relay.step(at(100), &mut sent);
+    assert!(!sent.0.is_empty() && relay.jobs_open() == 1);
+    (relay, sent)
+}
+
+/// Frames keep coming and the loop keeps running for a while.
+fn carry_on(relay: &mut Relay, sent: &mut Sent, from_ms: u32, colour: u8) {
+    for step in 0..30 {
+        let now = at(from_ms + step * 60);
+        relay.datagram(&frame([colour; 3]), Ipv4Addr::new(192, 0, 2, 9), now);
+        relay.step(now, sent);
+    }
+}
+
+#[test]
+fn nothing_starts_again_after_the_hand_back_for_a_restart() {
+    let (mut relay, mut sent) = streaming();
+    relay.stop_all(200, &mut sent);
+    // the job that switched it on, and the one that hands it back
+    let (packets, jobs) = (sent.0.len(), relay.jobs_open());
+    assert_eq!(jobs, 2);
+    carry_on(&mut relay, &mut sent, 300, 90);
+    assert_eq!((sent.0.len(), relay.jobs_open()), (packets, jobs));
+}
+
+#[test]
+fn a_board_off_the_network_leaves_the_lights_alone() {
+    let (mut relay, mut sent) = streaming();
+    relay.set_offline(true);
+    let packets = sent.0.len();
+    // far longer than a silent box takes to be handed back
+    for step in 1..200 {
+        relay.step(at(100 + step * 100), &mut sent);
+    }
+    assert_eq!((sent.0.len(), relay.jobs_open()), (packets, 1));
+    relay.set_offline(false);
+    carry_on(&mut relay, &mut sent, 21_000, 90);
+    // streaming again, with what was read before still in hand: nothing is prepared anew or handed back
+    assert!(sent.0.len() > packets);
+    let queued = |wanted: fn(&Kind) -> bool| relay.queue.iter().filter(|r| wanted(&r.kind)).count();
+    assert_eq!(queued(|k| matches!(k, Kind::PrepareWled { .. })), 1);
+    assert_eq!(queued(|k| matches!(k, Kind::RestoreWled { .. })), 0);
 }
 
 /// A network with one Govee light on it that answers its state, and a record of everything done, in order.

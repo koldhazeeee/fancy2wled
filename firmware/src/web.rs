@@ -6,7 +6,7 @@ use std::sync::Arc;
 use esp_idf_svc::http::Method;
 use esp_idf_svc::http::server::{Configuration, EspHttpConnection, EspHttpServer, Request};
 use esp_idf_svc::io::{EspIOError, Write};
-use fwb_app::api::{self, After, Body, Response, Server};
+use fwb_app::api::{self, After, Body, Response, Server, Source};
 
 use crate::{Board, Res, lock};
 
@@ -93,6 +93,11 @@ fn handle(
     let password = header("X-Fwb-Password");
     let update_password = header("X-Update-Password");
     let if_none_match = header("If-None-Match");
+    let (host, origin) = (header("Host"), header("Origin"));
+    let source = Source {
+        host: host.as_deref(),
+        origin: origin.as_deref(),
+    };
     let length: usize = header("Content-Length").and_then(|v| v.parse().ok()).unwrap_or(0);
     let upload = method == api::Method::Post && path == "/api/ota";
 
@@ -122,7 +127,8 @@ fn handle(
             device: &device,
         };
         if upload {
-            server.update(update_password.as_deref(), length, now_ms, &mut Incoming(&mut request))
+            let password = update_password.as_deref();
+            server.update(source, password, length, now_ms, &mut Incoming(&mut request))
         } else {
             server.handle(&api::Request {
                 method,
@@ -133,6 +139,7 @@ fn handle(
                 if_none_match: if_none_match.as_deref(),
                 body: &body,
                 now_ms,
+                source,
             })
         }
     };

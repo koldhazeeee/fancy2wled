@@ -372,8 +372,10 @@ impl Relay {
         found
     }
 
-    /// Before a restart: hands every target back as when the stream stops. The caller then waits for the jobs.
+    /// Before a restart: hands every target back as when the stream stops, and starts nothing again: the loop goes on
+    /// running while the caller waits for the jobs, and would take the lights over once more.
     pub fn stop_all(&mut self, now_ms: u32, wire: &mut dyn Wire) {
+        self.hold.stopping = true;
         for i in 0..MAX_TARGETS {
             if self
                 .targets

@@ -138,7 +138,12 @@ impl Radio {
 
     /// Tries the stored network again; a failure is just tried again later.
     pub(crate) fn reconnect(&self) {
-        if let Err(error) = self.wifi().connect() {
+        let mut wifi = self.wifi();
+        // joined and only waiting for an address: asking again would start over
+        if wifi.is_connected().unwrap_or(false) {
+            return;
+        }
+        if let Err(error) = wifi.connect() {
             log::debug!("reconnect: {error}");
         }
     }

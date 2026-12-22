@@ -95,6 +95,13 @@ fraction.
   reads what to hand back.
 - The setup page does not offer the camera calibration.
 - The per-LED colour work is in whole numbers, so a channel can differ from the C++ firmware's by one level.
+- Another site's page cannot use the relay through a browser. A change must be sent as `application/json` (not merely
+  containing it); a request that names the page it comes from (`Origin`) must name the relay itself; and `/api/` is
+  answered only when the relay is reached by an IP address, a name without a dot, or a home network's name (`.local`,
+  `.lan`, `.home`, `.home.arpa`, `.internal`, `.localdomain`, `.fritz.box`). Anything else gets 403.
+- JSON from the network is limited in nesting and size, and a WLED's reply to 24 KB: the board would restart otherwise.
+- After the hand-back before a restart nothing is started again.
+- While the board is off the network the relay leaves the lights as they are, and it rejoins at once.
 - No PlatformIO over-the-air upload (`espota`, `pio run -e atoms3-ota`): PlatformIO does not build the Rust firmware.
   Updates go through the setup page.
 

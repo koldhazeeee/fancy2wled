@@ -41,6 +41,59 @@ pub(crate) fn number(x: f32) -> Value {
         .map_or(Value::Null, Value::Number)
 }
 
+/// How deep JSON from the network may nest: the parser calls itself for every level, 256 bytes each of a task's small
+/// stack. Nothing the relay reads goes past six.
+const MAX_DEPTH: usize = 12;
+/// About how much memory the parsed values of one request may take; a full settings import takes under half of it.
+const MAX_COST: usize = 48 * 1024;
+
+/// Whether parsing `data` would stay within a task's stack and the board's memory: a failed allocation, like a stack
+/// that runs out, restarts the board. An estimate from the punctuation, on the high side.
+fn affordable(data: &[u8]) -> bool {
+    let (mut depth, mut cost) = (0_usize, 0_usize);
+    let (mut text, mut escaped) = (false, false);
+    for &byte in data {
+        if text {
+            cost += 1;
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                text = false;
+            }
+            continue;
+        }
+        match byte {
+            b'"' => {
+                text = true;
+                cost += 16;
+            }
+            // an object's first node, which holds several entries
+            b'{' => {
+                depth += 1;
+                cost += 448;
+            }
+            b'[' => {
+                depth += 1;
+                cost += 48;
+            }
+            b'}' | b']' => depth = depth.saturating_sub(1),
+            b',' => cost += 48,
+            _ => {}
+        }
+        if depth > MAX_DEPTH || cost > MAX_COST {
+            return false;
+        }
+    }
+    true
+}
+
+/// JSON that came from the network; `None` when it is not JSON, or is too deep or too large to parse.
+pub(crate) fn from_network(data: &[u8]) -> Option<Value> {
+    affordable(data).then(|| serde_json::from_slice(data).ok()).flatten()
+}
+
 /// A value read as a float: numbers, switches (1 or 0) and numeric strings; anything else is 0.
 #[expect(clippy::cast_possible_truncation, reason = "settings are small numbers")]
 pub(crate) fn as_f32(value: &Value) -> f32 {
@@ -146,5 +199,21 @@ mod tests {
         assert!(as_bool(&json!(1)) && !as_bool(&json!(0)));
         assert_eq!(unhex("0aFF"), Some(vec![10, 255]));
         assert_eq!(unhex("0g"), None);
+    }
+
+    #[test]
+    fn what_the_network_may_ask_to_be_parsed() {
+        assert!(from_network(br#"{"a":[1,{"b":"[[[[[[[[[[[[[[[[[[[["}]}"#).is_some());
+        // brackets inside a string do not count, escaped quotes do not end it
+        assert!(from_network(br#"{"a":"\"[[[[[[[[[[[[[[[["}"#).is_some());
+        let deep = |n: usize| [vec![b'['; n], vec![b']'; n]].concat();
+        assert!(from_network(&deep(12)).is_some());
+        assert!(from_network(&deep(13)).is_none());
+        assert!(from_network(&deep(100_000)).is_none());
+        // many small values, many small objects
+        assert!(from_network(format!("[{}0]", "0,".repeat(8000)).as_bytes()).is_none());
+        assert!(from_network(format!("[{}{{}}]", r#"{"":0},"#.repeat(200)).as_bytes()).is_none());
+        // one long string is only its own size
+        assert!(from_network(format!("[\"{}\"]", "x".repeat(16_000)).as_bytes()).is_some());
     }
 }

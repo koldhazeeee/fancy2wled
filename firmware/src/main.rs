@@ -16,7 +16,7 @@ mod wifi;
 
 use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
 use esp_idf_svc::eventloop::EspSystemEventLoop;
@@ -47,6 +47,10 @@ static IMAGE_MARK: [u8; 23] = *b"FANCY2WLED-IMAGE-MARK-1";
 
 const CONFIRM_AFTER: Duration = Duration::from_secs(45);
 const GIVE_UP_AFTER: Duration = Duration::from_secs(120);
+/// How often the link is looked at.
+const LINK_CHECK: Duration = Duration::from_millis(250);
+/// How long one try at rejoining gets before the next.
+const REJOIN_AFTER: Duration = Duration::from_secs(5);
 /// How long an answer gets before the restart it asked for.
 const RESTART_AFTER: Duration = Duration::from_millis(1200);
 
@@ -54,6 +58,26 @@ static CONFIRMED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The lock if nobody holds it. The main loop takes the settings this way: a web request can hold them for seconds (an
+/// upload, a search), and the button and the light must not wait that long.
+pub(crate) fn try_lock<T>(mutex: &Mutex<T>) -> Option<MutexGuard<'_, T>> {
+    match mutex.try_lock() {
+        Ok(guard) => Some(guard),
+        Err(TryLockError::Poisoned(guard)) => Some(guard.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
+    }
+}
+
+/// What came of a tap of the button.
+enum Toggle {
+    /// The settings are in use: try again shortly.
+    Busy,
+    /// The change was refused.
+    Refused,
+    /// The sync is now on or off.
+    Done(bool),
 }
 
 /// Everything the threads share.
@@ -139,16 +163,18 @@ impl Board {
     }
 
     /// The button's tap: the sync on or off, saved.
-    fn toggle_sync(&self) -> Option<bool> {
-        let mut app = lock(&self.app);
+    fn toggle_sync(&self) -> Toggle {
+        let Some(mut app) = try_lock(&self.app) else {
+            return Toggle::Busy;
+        };
         let on = !app.live().enabled;
         if let Err(error) = app.change(&json!({ "relay": { "enabled": on } }), self.millis()) {
             log::warn!("button: {error}");
-            return None;
+            return Toggle::Refused;
         }
         let config = app.relay_config(); // before the relay is locked: it takes a while
         lock(&self.relay).configure(config);
-        Some(on)
+        Toggle::Done(on)
     }
 
     fn colour(&self, state: &str, blink: bool) -> [u8; 3] {
@@ -180,6 +206,8 @@ struct Front {
     state_read: Instant,
     drawn: Instant,
     flash: Option<([u8; 3], Instant)>,
+    /// A tap not yet acted on.
+    tapped: bool,
 }
 
 impl Front {
@@ -226,13 +254,19 @@ impl Front {
                 std::thread::sleep(Duration::from_millis(200));
                 reset::restart();
             }
-            Press::Tap => {
-                if let Some(on) = board.toggle_sync() {
+            Press::Tap => self.tapped = true,
+            Press::None => {}
+        }
+        if self.tapped {
+            match board.toggle_sync() {
+                Toggle::Busy => {}
+                Toggle::Refused => self.tapped = false,
+                Toggle::Done(on) => {
+                    self.tapped = false;
                     let colour = if on { [0, 40, 0] } else { [30, 0, 40] };
                     self.flash = Some((colour, Instant::now() + Duration::from_millis(350)));
                 }
             }
-            Press::None => {}
         }
         self.draw(board);
     }
@@ -249,7 +283,7 @@ fn supervise(board: &Board, radio: &Radio, front: &mut Front, mut wire: Udp) -> 
         if let Some(assistant) = &mut assistant {
             assistant.step(board);
         }
-        if checked.elapsed() >= Duration::from_secs(1) {
+        if checked.elapsed() >= LINK_CHECK {
             checked = Instant::now();
             if let Some(link) = radio.link_if_free() {
                 if board.access_point {
@@ -262,9 +296,12 @@ fn supervise(board: &Board, radio: &Radio, front: &mut Front, mut wire: Udp) -> 
                     }
                 } else if link.connected {
                     lost = None;
-                } else if lost.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(5) {
-                    lost = Some(Instant::now());
+                } else if lost.is_none_or(|tried| tried.elapsed() >= REJOIN_AFTER) {
+                    lost = Some(Instant::now()); // at once, then again every so often
                     radio.reconnect();
+                }
+                if !board.access_point {
+                    lock(&board.relay).set_offline(!link.connected);
                 }
                 *lock(&board.link) = link;
             }
@@ -316,6 +353,7 @@ fn run() -> Res<()> {
         state_read: Instant::now(),
         drawn: Instant::now(),
         flash: None,
+        tapped: false,
     };
     let radio = Arc::new(Radio::new(peripherals.modem, &events)?);
     let id = radio.device_id()?;

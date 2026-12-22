@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use fwb_app::api::{self, After, Device, Method, Request, Response, Server};
+use fwb_app::api::{self, After, Device, Method, Request, Response, Server, Source};
 use fwb_app::ha::{Around, BoardStats, HomeAssistant};
 use fwb_app::relay::Relay;
 use fwb_app::state::App;
@@ -152,6 +152,8 @@ struct Head {
     password: Option<String>,
     update_password: Option<String>,
     if_none_match: Option<String>,
+    host: Option<String>,
+    origin: Option<String>,
     length: usize,
 }
 
@@ -174,6 +176,8 @@ fn head(reader: &mut BufReader<&TcpStream>) -> Res<Option<Head>> {
         password: None,
         update_password: None,
         if_none_match: None,
+        host: None,
+        origin: None,
         length: 0,
     };
     loop {
@@ -190,6 +194,8 @@ fn head(reader: &mut BufReader<&TcpStream>) -> Res<Option<Head>> {
             "x-fwb-password" => head.password = Some(value),
             "x-update-password" => head.update_password = Some(value),
             "if-none-match" => head.if_none_match = Some(value),
+            "host" => head.host = Some(value),
+            "origin" => head.origin = Some(value),
             "content-length" => head.length = value.parse()?,
             _ => {}
         }
@@ -216,10 +222,14 @@ fn answer(host: &Host, head: &Head, reader: &mut BufReader<&TcpStream>) -> Res<R
         firmware: &firmware::Discard,
         device: &device,
     };
+    let source = Source {
+        host: head.host.as_deref(),
+        origin: head.origin.as_deref(),
+    };
     let response = if upload {
         let total = head.length;
         let mut image = reader.take(u64::try_from(total)?);
-        server.update(head.update_password.as_deref(), total, now_ms, &mut image)
+        server.update(source, head.update_password.as_deref(), total, now_ms, &mut image)
     } else {
         server.handle(&Request {
             method: head.method,
@@ -230,6 +240,7 @@ fn answer(host: &Host, head: &Head, reader: &mut BufReader<&TcpStream>) -> Res<R
             if_none_match: head.if_none_match.as_deref(),
             body: &body,
             now_ms,
+            source,
         })
     };
     if response.after == After::Restart {

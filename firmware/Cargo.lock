@@ -692,6 +692,7 @@ version = "0.6.0-dev"
 dependencies = [
  "flate2",
  "fwb-core",
+ "serde",
  "serde_json",
 ]
 

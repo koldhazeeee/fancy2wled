@@ -14,7 +14,7 @@ use fwb_app::net::GoveeSessions as _;
 use fwb_core::frame::BOX_PORT;
 
 use crate::net::Udp;
-use crate::{Board, Res, lock, mqtt, stats};
+use crate::{Board, Res, lock, mqtt, stats, try_lock};
 
 /// Datagrams taken per pass at most.
 const BATCH: usize = 16;
@@ -187,7 +187,10 @@ impl Assistant {
             }
         });
         let after = {
-            let mut app = lock(&board.app);
+            // in use by a web request: next time, so the button and the light are not held up
+            let Some(mut app) = try_lock(&board.app) else {
+                return;
+            };
             let mut around = Around {
                 app: &mut app,
                 relay: &board.relay,

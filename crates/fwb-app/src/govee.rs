@@ -8,7 +8,7 @@ use std::time::Duration;
 use fwb_core::govee::{self, CONTROL_PORT, MESSAGE_LEN, REPLY_PORT, SCAN_PORT};
 use serde_json::{Value, json};
 
-use crate::json::{as_i32, part};
+use crate::json::{as_i32, from_network, part};
 use crate::net::{GoveeState, Network};
 use crate::num;
 
@@ -52,10 +52,8 @@ fn answers(
         let Some((length, from)) = listener.receive(&mut buffer, left) else {
             continue;
         };
-        let Some(message) = buffer
-            .get(..length)
-            .and_then(|b| serde_json::from_slice::<Value>(b).ok())
-        else {
+        // anyone on the network can send to this port
+        let Some(message) = buffer.get(..length).and_then(from_network) else {
             continue;
         };
         let msg = part(&message, "msg");

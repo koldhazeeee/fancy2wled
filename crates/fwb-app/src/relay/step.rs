@@ -710,6 +710,10 @@ impl Relay {
     /// Call after the datagrams that arrived, and again after [`Relay::wait_hint_ms`].
     pub fn step(&mut self, now: Now, wire: &mut dyn Wire) {
         let now_ms = now.ms;
+        if self.hold.stopping || self.hold.offline {
+            self.wait_hint_ms = 20;
+            return;
+        }
         if std::mem::take(&mut self.arrived) {
             self.new_picture = true;
             for t in &mut self.targets {

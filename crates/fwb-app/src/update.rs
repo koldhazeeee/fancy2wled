@@ -8,7 +8,7 @@ use fwb_core::auth::Attempt;
 use fwb_core::image::{self, CHIP_ESP32S3, HEAD_LEN, MarkScanner};
 use serde_json::json;
 
-use crate::api::{After, Body, Response, Server};
+use crate::api::{After, Body, Response, Server, Source, foreign};
 use crate::store::Store;
 
 const CHUNK: usize = 4096;
@@ -160,7 +160,17 @@ impl<S: Store> Server<'_, S> {
     /// `POST /api/ota`: the body is the image, `total` bytes long, the password in `X-Update-Password`. On success the
     /// board restarts.
     #[must_use]
-    pub fn update(&mut self, password: Option<&str>, total: usize, now_ms: u64, body: &mut dyn Read) -> Response {
+    pub fn update(
+        &mut self,
+        source: Source<'_>,
+        password: Option<&str>,
+        total: usize,
+        now_ms: u64,
+        body: &mut dyn Read,
+    ) -> Response {
+        if let Some(refused) = foreign(source, self.device.access_point) {
+            return refused;
+        }
         let outcome = self.check_update(password, total, now_ms).and_then(|()| {
             self.write_image(total, body)
                 .inspect_err(|_| self.relay().set_updating(false))

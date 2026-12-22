@@ -2,7 +2,7 @@
 //! messages are part of the compatibility contract.
 
 use std::borrow::Cow;
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -10,7 +10,7 @@ use fwb_core::{host, ident};
 use serde_json::{Value, json};
 
 use crate::assets::{self, Asset};
-use crate::json::{as_i32, number};
+use crate::json::{as_i32, from_network, number};
 use crate::net::Network;
 use crate::relay::{FinderTarget, MarkBlock, Relay, zones_json};
 use crate::state::App;
@@ -55,6 +55,66 @@ pub struct Request<'a> {
     pub body: &'a [u8],
     /// Milliseconds since start.
     pub now_ms: u64,
+    /// The name it came by and the page it came from.
+    pub source: Source<'a>,
+}
+
+/// Who a request says it is for, and from.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Source<'a> {
+    /// The `Host` header: the name the relay was reached by.
+    pub host: Option<&'a str>,
+    /// The `Origin` header: the page a browser sends it for.
+    pub origin: Option<&'a str>,
+}
+
+/// Name endings that only a home network hands out.
+const LOCAL_ENDINGS: [&str; 7] = [
+    ".local",
+    ".lan",
+    ".home",
+    ".home.arpa",
+    ".internal",
+    ".localdomain",
+    ".fritz.box",
+];
+
+/// An IP address, a bare name or a home network's name: none of which a site on the internet can use. So a page of its
+/// own cannot be pointed at the relay under a name the browser takes for the page's own ("DNS rebinding").
+fn local_name(host: &str) -> bool {
+    if let Some(bracketed) = host.strip_prefix('[') {
+        return bracketed
+            .split_once(']')
+            .is_some_and(|(address, _)| address.parse::<Ipv6Addr>().is_ok());
+    }
+    let name = host
+        .rsplit_once(':')
+        .filter(|(_, port)| port.parse::<u16>().is_ok())
+        .map_or(host, |(name, _)| name);
+    let name = name.strip_suffix('.').unwrap_or(name).to_ascii_lowercase();
+    !name.is_empty()
+        && (name.parse::<Ipv4Addr>().is_ok()
+            || !name.contains('.')
+            || LOCAL_ENDINGS.iter().any(|ending| name.ends_with(ending)))
+}
+
+/// Turns a request away before it is read when a page of another site may be behind it, using the browser of someone at
+/// home: it came under a public name, or a browser says which page sent it and that is not the relay's own.
+pub(crate) fn foreign(source: Source<'_>, access_point: bool) -> Option<Response> {
+    // on the setup network phones arrive under whatever name they were looking for, and nothing else is there
+    let rebound = !access_point && source.host.is_some_and(|host| !local_name(host));
+    let other_page = source.origin.is_some_and(|origin| {
+        let from = origin
+            .strip_prefix("http://")
+            .or_else(|| origin.strip_prefix("https://"));
+        !from.is_some_and(|from| source.host.is_some_and(|host| host.eq_ignore_ascii_case(from)))
+    });
+    (rebound || other_page).then(|| {
+        error(
+            403,
+            "Refused: open the relay by its IP address or fancy2wled.local, and use its own page.",
+        )
+    })
 }
 
 /// What the server has to do after answering.
@@ -198,7 +258,12 @@ fn done() -> Response {
 
 /// The JSON body of a POST (empty: an empty object). Refusing other content types blocks cross-site form posts.
 fn body(request: &Request<'_>) -> Result<Value, Response> {
-    if !request.content_type.is_some_and(|t| t.contains("application/json")) {
+    // the type itself, not anywhere in it: a page of another site can send "text/plain;x=application/json" unasked
+    let json = request
+        .content_type
+        .and_then(|t| t.split(';').next())
+        .is_some_and(|t| t.trim().eq_ignore_ascii_case("application/json"));
+    if !json {
         return Err(error(400, "Content-Type must be application/json"));
     }
     if request.body.is_empty() {
@@ -207,7 +272,8 @@ fn body(request: &Request<'_>) -> Result<Value, Response> {
     if request.body.len() > MAX_BODY {
         return Err(error(400, "Request too large"));
     }
-    serde_json::from_slice(request.body).map_err(|_| error(400, "Invalid JSON"))
+    // (also refuses what would overflow the stack or run the board out of memory)
+    from_network(request.body).ok_or_else(|| error(400, "Invalid JSON"))
 }
 
 fn flag(doc: &Value, key: &str) -> bool {
@@ -789,6 +855,11 @@ impl<S: Store> Server<'_, S> {
     /// Answers a request; settings it changed are handed to the relay.
     #[must_use]
     pub fn handle(&mut self, request: &Request<'_>) -> Response {
+        if request.path.starts_with("/api/")
+            && let Some(refused) = foreign(request.source, self.device.access_point)
+        {
+            return refused;
+        }
         let answer = match request.method {
             Method::Get => self.get(request),
             Method::Post => self.lights(request).or_else(|| self.settings_post(request)),

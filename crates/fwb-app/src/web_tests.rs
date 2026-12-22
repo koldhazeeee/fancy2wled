@@ -8,7 +8,7 @@ use std::time::Duration;
 use fwb_core::image::{CHIP_ESP32S3, MARK};
 use serde_json::{Value, json};
 
-use crate::api::{After, Body, Device, Method, Request, Response, Server};
+use crate::api::{After, Body, Device, Method, Request, Response, Server, Source};
 use crate::net::{Listener, Network};
 use crate::relay::Relay;
 use crate::state::App;
@@ -128,7 +128,8 @@ impl Board {
     }
 
     fn upload(&mut self, flash: &Flash, password: &str, image: &[u8]) -> Response {
-        self.server(flash).update(Some(password), image.len(), 0, &mut &*image)
+        self.server(flash)
+            .update(Source::default(), Some(password), image.len(), 0, &mut &*image)
     }
 
     fn request(&mut self, method: Method, path: &str, body: &str) -> Response {
@@ -143,6 +144,7 @@ impl Board {
             if_none_match: None,
             body: body.as_bytes(),
             now_ms: 0,
+            source: Source::default(),
         })
     }
 }
@@ -193,7 +195,7 @@ fn uploads_that_must_not_go_through() {
     cut.truncate(4000);
     let short = board
         .server(&flash)
-        .update(Some(PASSWORD), 9000, 0, &mut cut.as_slice());
+        .update(Source::default(), Some(PASSWORD), 9000, 0, &mut cut.as_slice());
     assert_eq!(error(&short), "The upload was interrupted. Nothing was changed.");
 
     let unconfirmed = Flash {
@@ -241,4 +243,74 @@ fn a_wled_is_checked_from_the_address_box() {
     let gone = board.request(Method::Get, "/api/wled/info?host=other.local", "");
     assert_eq!(gone.status, 502);
     assert!(error(&gone).starts_with("Cannot reach WLED at other.local."));
+}
+
+impl Board {
+    fn from(&mut self, method: Method, path: &str, content_type: &str, source: Source<'_>) -> u16 {
+        let flash = Flash::default();
+        self.server(&flash)
+            .handle(&Request {
+                method,
+                path,
+                query: "",
+                content_type: Some(content_type),
+                password: None,
+                if_none_match: None,
+                body: b"{}",
+                now_ms: 0,
+                source,
+            })
+            .status
+    }
+}
+
+/// The status of an empty settings change sent this way.
+fn post(board: &mut Board, content_type: &str, host: &str, origin: Option<&str>) -> u16 {
+    let source = Source {
+        host: Some(host),
+        origin,
+    };
+    board.from(Method::Post, "/api/config", content_type, source)
+}
+
+#[test]
+fn other_sites_cannot_use_the_relay_through_a_browser() {
+    let mut board = Board::new();
+    let json = "application/json";
+    // the page itself, however the relay was reached
+    for host in [
+        "192.0.2.5",
+        "192.0.2.5:80",
+        "fancy2wled.local",
+        "FANCY2WLED.lan.",
+        "relay",
+        "[fe80::1]",
+        "a.fritz.box",
+    ] {
+        let origin = format!("http://{host}");
+        assert_eq!(post(&mut board, json, host, Some(&origin)), 200, "{host}");
+    }
+    // a program, which sends no page's name; and the type with its usual addition
+    let typed = "application/json; charset=utf-8";
+    assert_eq!(post(&mut board, typed, "192.0.2.5", None), 200);
+    // another site's page, and the type it can send without asking first
+    for origin in ["http://evil.example", "null", "http://192.0.2.5.evil.example"] {
+        assert_eq!(post(&mut board, json, "192.0.2.5", Some(origin)), 403, "{origin}");
+    }
+    let sneaky = "text/plain;x=application/json";
+    assert_eq!(post(&mut board, sneaky, "192.0.2.5", None), 400);
+    // a public name pointed at the board, for reading too
+    for host in [
+        "evil.example",
+        "fancy2wled.local.evil.example",
+        "192.0.2.5.evil.example:80",
+    ] {
+        let origin = format!("http://{host}");
+        assert_eq!(post(&mut board, json, host, Some(&origin)), 403, "{host}");
+        let source = Source {
+            host: Some(host),
+            origin: None,
+        };
+        assert_eq!(board.from(Method::Get, "/api/config", json, source), 403);
+    }
 }

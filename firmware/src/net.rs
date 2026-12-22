@@ -14,8 +14,8 @@ use fwb_app::relay::Now;
 use crate::wifi::Radio;
 use crate::{HOSTNAME, Res, VERSION};
 
-/// The most read of an HTTP answer.
-const MAX_REPLY: usize = 65_536;
+/// The most read of an HTTP answer: a WLED's largest, with every segment in use, is about half of this.
+const MAX_REPLY: usize = 24 * 1024;
 
 /// The relay loop's socket, which never waits, and the relay's clock.
 pub(crate) struct Udp {

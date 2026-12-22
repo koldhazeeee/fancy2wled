@@ -85,6 +85,7 @@ pub struct Relay {
     wait_hint_ms: u32,
     sequence: u8,
     updating: bool,
+    hold: Hold,
     flash: FlashLimit,
     flash_us: u32,
     smoother_us: u32,
@@ -93,6 +94,16 @@ pub struct Relay {
     payload: Vec<u8>,
     /// Performance statistics, only while switched on.
     perf: Option<perf::Perf>,
+}
+
+/// Why nothing is sent, started or handed back just now.
+#[derive(Clone, Copy, Debug, Default)]
+struct Hold {
+    /// Everything has been handed back for a restart: it stays that way.
+    stopping: bool,
+    /// The board is off the network. The lights are left as they are: one handed back now would not hear of it, and
+    /// what it was like before the stream would be lost.
+    offline: bool,
 }
 
 impl Relay {
@@ -112,6 +123,7 @@ impl Relay {
             wait_hint_ms: 10,
             sequence: 0,
             updating: false,
+            hold: Hold::default(),
             flash: FlashLimit::default(),
             flash_us: 0,
             smoother_us: 0,
@@ -165,6 +177,11 @@ impl Relay {
     #[must_use]
     pub const fn wait_hint_ms(&self) -> u32 {
         self.wait_hint_ms
+    }
+
+    /// The board lost its network, or has it back.
+    pub const fn set_offline(&mut self, offline: bool) {
+        self.hold.offline = offline;
     }
 
     /// A firmware update is being written: nothing is streamed.

@@ -2,9 +2,9 @@
 
 use std::time::Duration;
 
-use serde_json::Value;
+use serde::Deserialize;
 
-use crate::json::{as_i32, field, part};
+use crate::json::as_i32;
 use crate::net::Network;
 
 const TIMEOUT: Duration = Duration::from_millis(1500);
@@ -27,14 +27,44 @@ pub struct WledInfo {
     pub state: Option<(bool, i32)>,
 }
 
-fn parsed(body: Option<Vec<u8>>) -> Option<Value> {
+// A reply is read straight into the few fields the relay uses: whatever else it holds is stepped over without being
+// kept, so a WLED with many segments (or something hostile in its place) costs no memory and no stack.
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Info {
+    name: Option<String>,
+    ver: Option<String>,
+    leds: Leds,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Leds {
+    count: Option<f64>,
+    rgbw: Option<bool>,
+    fps: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct State {
+    on: Option<bool>,
+    bri: Option<f64>,
+}
+
+fn parsed<T: for<'a> Deserialize<'a>>(body: Option<Vec<u8>>) -> Option<T> {
     serde_json::from_slice(&body?).ok()
+}
+
+/// A reported number as a whole one.
+fn whole(value: Option<f64>, missing: i32) -> i32 {
+    value.map_or(missing, |v| as_i32(&v.into()))
 }
 
 /// The refresh rate a WLED reports.
 pub(crate) fn refresh_rate(net: &dyn Network, host: &str) -> i32 {
-    let info = parsed(net.http_get(host, "/json/info", TIMEOUT)).unwrap_or(Value::Null);
-    as_i32(part(part(&info, "leds"), "fps"))
+    let info: Info = parsed(net.http_get(host, "/json/info", TIMEOUT)).unwrap_or_default();
+    whole(info.leds.fps, 0)
 }
 
 /// Asks a WLED. Its state is asked for twice: one that just answered can still time out once.
@@ -47,23 +77,20 @@ pub(crate) fn query(net: &dyn Network, host: &str) -> Result<WledInfo, String> {
             "Cannot reach WLED at {host}. Check the address and that both are on the same network."
         ));
     };
-    let info: Value = serde_json::from_slice(&body).map_err(|_| NOT_WLED)?;
-    let leds = part(&info, "leds");
-    let Some(count) = field(leds, "count") else {
+    let info: Info = parsed(Some(body)).ok_or(NOT_WLED)?;
+    let Some(count) = info.leds.count else {
         return Err(NOT_WLED.to_owned());
     };
-    let text = |key: &str| info.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
     let state = (0..2).find_map(|_| {
-        let state = parsed(net.http_get(host, "/json/state", TIMEOUT))?;
-        let on = field(&state, "on")?.as_bool().unwrap_or(false);
-        Some((on, field(&state, "bri").map_or(128, as_i32)))
+        let state: State = parsed(net.http_get(host, "/json/state", TIMEOUT))?;
+        Some((state.on?, whole(state.bri, 128)))
     });
     Ok(WledInfo {
-        name: text("name"),
-        version: text("ver"),
-        leds: as_i32(count),
-        rgbw: leds.get("rgbw").and_then(Value::as_bool).unwrap_or(false),
-        fps: leds.get("fps").map_or(0, as_i32),
+        name: info.name.unwrap_or_default(),
+        version: info.ver.unwrap_or_default(),
+        leds: whole(Some(count), 0),
+        rgbw: info.leds.rgbw.unwrap_or(false),
+        fps: whole(info.leds.fps, 0),
         state,
     })
 }
