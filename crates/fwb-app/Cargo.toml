@@ -1,0 +1,16 @@
+[package]
+name = "fwb-app"
+description = "Fancy2WLED's settings and web API, independent of the platform"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+fwb-core = { path = "../fwb-core" }
+serde_json = "1.0"
+
+[lints]
+workspace = true
