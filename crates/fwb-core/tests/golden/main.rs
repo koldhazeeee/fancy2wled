@@ -8,6 +8,7 @@
 )]
 
 mod frames;
+mod govee;
 mod layouts;
 mod looks;
 mod mixing;
@@ -68,4 +69,21 @@ fn hex_picture(text: &str) -> fwb_core::frame::Picture {
 
 fn number<T: std::str::FromStr>(text: &str) -> T {
     text.parse().unwrap_or_else(|_| panic!("not a number: {text}"))
+}
+
+/// A new kind of golden vector must get a test here before it is silently ignored.
+#[test]
+fn every_kind_is_checked() {
+    let checked = [
+        "ADAPT", "APPLY", "APPLYV", "BLUR", "CLASSIFY", "CUT", "DDP", "DECODE", "FINISH", "FLASH", "GEOMETRY", "GOVEE",
+        "LEADQ", "LEVELS", "LINEAR", "LINMIX", "LOOP", "MOTION", "PREDICT", "SHARP", "SINGLE", "SINGLEU", "SPEED",
+        "TONE", "USAGE", "UV", "VBLEND",
+    ];
+    for line in GOLDEN.lines().filter(|l| !l.starts_with('#') && !l.is_empty()) {
+        let kind = line.split_ascii_whitespace().next();
+        assert!(
+            kind.is_some_and(|k| checked.contains(&k)),
+            "no test reads {kind:?} vectors"
+        );
+    }
 }

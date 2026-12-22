@@ -27,6 +27,7 @@ rebuilt, and reading the old settings would be the biggest risk. `fwb-core` is `
 | `esp-idf-svc` / `esp-idf-hal` / `esp-idf-sys` | 0.54.2 / 0.48.0 / 0.39.0 |
 | ESP-IDF | 6.1.1 |
 | `mdns` component | 1.16.1 |
+| `libm` | 0.2.16 |
 | `libc` (firmware only) | 0.2.191, held: `esp-idf-sys` 0.39.0 does not build with 0.2.192 |
 | `espup` / `espflash` | 0.19.0 / 4.7.0 |
 
@@ -64,6 +65,13 @@ Two compatibility rules it has to keep: the image header says DIO, 80 MHz, 8 MB 
 application), and `EspDefaultNvsPartition::take_with(false)`, never `take()`, which erases every setting if it decides
 the partition is full or newer.
 
+## Stage 4 results
+
+`fwb-core` holds everything from a Sync Box datagram to the bytes of a WLED or Govee frame: every kind of golden vector
+passes (a test fails if a new kind appears without one), and the whole per-strip output chain gives the same bytes as the
+C++ core on 480 recorded ticks (`test/golden_tick.txt`, made by `tools/gen_tick_vectors.cpp`). The maths is still in
+floating point, as in C++: speed is stage 9's job, measured on the board.
+
 ## Found while testing the C++ firmware
 
 - A normal save made while the setup page's live preview is on (*Pause*, *Save and connect* for MQTT) saves the preview
@@ -88,7 +96,7 @@ red/blue markers never used the camera and stay.
 | 1 | Core: frame decoding and DDP headers | golden vectors pass | done |
 | 2 | End-to-end test, run against the **C++** firmware | every row of [FEATURES.md](FEATURES.md) passes, or is a written manual step | done |
 | 3 | Smallest Rust firmware on the board: joins Wi-Fi from the stored settings, answers `/api/status` | uploaded through the C++ setup page, then C++ uploaded back through it; settings unchanged | done |
-| 4 | Core: layouts, colour pipeline, timing stages, helpers | every golden vector kind passes | |
+| 4 | Core: layouts, colour pipeline, timing stages, helpers | every golden vector kind passes | done |
 | 5 | Settings: model, flash keys, validation, config, export and import | the configuration tests pass on the PC | |
 | 6 | Relay: WLED and Govee outputs, TV off, fades, test pattern, markers, finder | the relay tests pass on the PC | |
 | 7 | Web API, setup page without phone calibration, MQTT and Home Assistant | the whole end-to-end test passes on the PC | |
