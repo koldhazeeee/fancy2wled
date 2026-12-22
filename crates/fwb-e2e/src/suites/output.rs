@@ -203,7 +203,8 @@ fn start_and_stop(context: &mut Context) -> Res<()> {
 }
 
 fn packets(context: &mut Context) -> Res<()> {
-    context.board.revert()?;
+    // parked, not reverted: the saved settings would take the real lights over, and their slow jobs delay the rest
+    context.park()?;
     let start = Instant::now();
     context.apply(|s| {
         s["targets"][0]["wled"]["start"] = json!(100);

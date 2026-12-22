@@ -15,8 +15,8 @@ pub(super) struct Discovery<'a> {
     pub(super) id: &'a str,
     pub(super) version: &'a str,
     pub(super) url: String,
-    /// One message: its topic and payload (empty removes the entity).
-    pub(super) out: Vec<(String, String)>,
+    /// Takes each message as it is made: its topic and payload (empty removes the entity).
+    pub(super) publish: &'a mut dyn FnMut(&str, &str),
 }
 
 /// Performance sensors: object, name, unit, field and whether it is a data size.
@@ -108,13 +108,13 @@ impl Discovery<'_> {
         });
         set(&mut entity, "device", device);
         let topic = self.topic(component, object);
-        self.out.push((topic, entity.to_string()));
+        (self.publish)(&topic, &entity.to_string());
     }
 
     /// An empty retained message makes Home Assistant remove the entity.
     fn remove(&mut self, component: &str, object: &str) {
         let topic = self.topic(component, object);
-        self.out.push((topic, String::new()));
+        (self.publish)(&topic, "");
     }
 
     fn with_state(&self, mut entity: Value, template: String) -> Value {
@@ -329,7 +329,7 @@ impl Discovery<'_> {
     }
 
     /// Every message, in the order the C++ firmware sent them.
-    pub(super) fn all(mut self, s: &Settings) -> Vec<(String, String)> {
+    pub(super) fn all(mut self, s: &Settings) {
         // the debug sensors are announced, or removed again when the switch is off
         self.performance(s.mqtt.performance);
         self.targets(s);
@@ -340,6 +340,5 @@ impl Discovery<'_> {
         self.status_entities();
         self.controls();
         self.ambient(s.mqtt.ambient > 0);
-        self.out
     }
 }

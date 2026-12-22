@@ -67,6 +67,10 @@ impl MqttSession for Session {
     fn poll(&mut self) -> Option<MqttEvent> {
         self.events.try_recv().ok()
     }
+
+    fn backlog(&self) -> usize {
+        0 // written at once
+    }
 }
 
 impl Drop for Session {

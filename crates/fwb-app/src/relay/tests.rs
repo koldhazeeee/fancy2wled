@@ -84,6 +84,18 @@ fn markers_on_a_switched_off_target_ask_for_it_once() {
     assert!(!sent.0.is_empty(), "the markers are shown");
 }
 
+#[test]
+fn a_stream_does_not_start_while_the_finder_reads_the_wled() {
+    let mut relay = relay(&json!({ "wled": { "host": "192.0.2.30", "count": 10 } }));
+    relay.finder_hold(0, true);
+    relay.datagram(&frame([200; 3]), Ipv4Addr::new(192, 0, 2, 9), at(100));
+    relay.step(at(100), &mut Sent::default());
+    assert_eq!(relay.jobs_open(), 0);
+    relay.finder_hold(0, false);
+    relay.step(at(200), &mut Sent::default());
+    assert!(relay.changing(0), "the stream starts once the hold is lifted");
+}
+
 /// A network with one Govee light on it that answers its state, and a record of everything done, in order.
 #[derive(Default)]
 struct OneLight(Mutex<Vec<String>>);

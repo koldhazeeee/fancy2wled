@@ -396,7 +396,7 @@ impl<S: Store> Server<'_, S> {
             Value::Null,
             |t| json!({ "host": t["host"], "ok": t["ok"], "leds": t["leds"], "name": t["wledName"] }),
         );
-        json!({
+        let mut out = json!({
             "ver": device.version,
             "mode": if device.access_point { "ap" } else { "sta" },
             "ssid": device.ssid,
@@ -413,13 +413,20 @@ impl<S: Store> Server<'_, S> {
             "heapMin": lowest,
             "heapBig": largest,
             "stackLoop": device.stack_free,
-            "reset": self.reset_json(),
-            "mqtt": self.mqtt_json(),
-            "box": relay.box_json(now),
             "features": { "phoneCal": false },
-            "targets": targets,
-            "wled": first,
-        })
+        });
+        if let Some(object) = out.as_object_mut() {
+            for (key, value) in [
+                ("reset", self.reset_json()),
+                ("mqtt", self.mqtt_json()),
+                ("box", relay.box_json(now)),
+                ("targets", Value::Array(targets)),
+                ("wled", first),
+            ] {
+                object.insert(key.to_owned(), value);
+            }
+        }
+        out
     }
 
     /// The small, stable summary for the Home Assistant integration (`custom_components/fancy2wled`).
@@ -474,7 +481,7 @@ impl<S: Store> Server<'_, S> {
     fn diagnostics(&self, now_ms: u64) -> Value {
         let relay = self.synced();
         let now = num::wrapping_ms(now_ms);
-        json!({
+        let mut out = json!({
             "format": "fancy2wled-diagnostics",
             "version": 1,
             "firmware": self.device.version,
@@ -487,12 +494,15 @@ impl<S: Store> Server<'_, S> {
                 "checksum": "header byte 5 = 167 + the sum of every byte except bytes 3 and 5, mod 256",
                 "payloadStartsWith": "06 04 06 after undoing the key (the key is size - 83 bytes at offset 8)",
             },
-            "relay": relay.diagnostics_json(now),
             "state": relay.state(now),
             "boxFps": relay.box_fps_json(now),
             "how": "Attach this file to an issue on the project's GitHub page together with your Sync Box's firmware \
                     versions (from its app).",
-        })
+        });
+        if let Some(object) = out.as_object_mut() {
+            object.insert("relay".to_owned(), relay.diagnostics_json(now));
+        }
+        out
     }
 
     fn wled_discover(&self) -> Value {
@@ -583,11 +593,11 @@ impl<S: Store> Server<'_, S> {
         Some(answer)
     }
 
-    /// A stream that is just starting reads the WLED's state first: the finder waits for it, or it would take the
-    /// state of the stream before, or the stream's own, as what to hand back.
-    fn wait_for_stream_start(&self, target: usize) {
+    /// A stream starting (or stopping) on the WLED reads or changes its state: the finder lets that finish, or it
+    /// would take the state of the stream before, or the stream's own, as what to hand back.
+    fn wait_for_the_wled(&self, target: usize) {
         for _ in 0..100 {
-            if !self.relay().preparing(target) {
+            if !self.relay().changing(target) {
                 return;
             }
             self.network.sleep(Duration::from_millis(50));
@@ -603,11 +613,16 @@ impl<S: Store> Server<'_, S> {
             Err(message) => Err(message),
             Ok(FinderTarget::Govee) => self.relay().finder_begin_govee(target, now_ms),
             Ok(FinderTarget::Wled { host }) => {
-                self.wait_for_stream_start(target);
-                wled::query(self.network, &host).map(|info| {
+                self.relay().finder_hold(target, true);
+                self.wait_for_the_wled(target);
+                let asked = wled::query(self.network, &host).map(|info| {
                     wled::set_state(self.network, &host, "{\"on\":true,\"bri\":255}");
                     self.relay().finder_begin_wled(target, &host, &info, now_ms)
-                })
+                });
+                if asked.is_err() {
+                    self.relay().finder_hold(target, false);
+                }
+                asked
             }
         };
         match total {
@@ -712,6 +727,7 @@ impl<S: Store> Server<'_, S> {
                 .map(|doc| ok(self.app.export(flag(&doc, "secrets")))),
             "/api/import" => self.protected(request).map(|doc| {
                 let outcome = self.app.import(&doc, now);
+                drop(doc); // the file's copy goes before the reply is built
                 self.config_or(outcome)
             }),
             "/api/targets" => self.protected(request).map(|doc| {

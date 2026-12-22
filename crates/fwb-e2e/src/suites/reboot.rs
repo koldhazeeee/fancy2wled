@@ -23,6 +23,9 @@ pub(crate) fn run(context: &mut Context) -> Res<()> {
     context
         .report
         .check(26, "streaming before the restart", streaming, "no frames");
+    if let Some(low) = context.board.status()?["heapMin"].as_u64() {
+        println!("  lowest free memory before the restart: {} KB", low / 1024);
+    }
     let restart = Instant::now();
     context.board.post_ok("/api/reboot", &json!({}))?;
     let back = context

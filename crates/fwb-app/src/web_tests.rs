@@ -13,7 +13,7 @@ use crate::net::{Listener, Network};
 use crate::relay::Relay;
 use crate::state::App;
 use crate::store::MemoryStore;
-use crate::update::{Firmware, Slot, Writer};
+use crate::update::{Fill, Firmware, Refusal, Slot, Writer};
 
 const PASSWORD: &str = "test-password-1";
 
@@ -69,10 +69,6 @@ impl Writer for Write<'_> {
         self.0.written.lock().unwrap().extend_from_slice(data);
         Ok(())
     }
-    fn finish(self: Box<Self>) -> Result<(), String> {
-        *self.0.finished.lock().unwrap() = true;
-        Ok(())
-    }
 }
 
 impl Firmware for Flash {
@@ -84,8 +80,10 @@ impl Firmware for Flash {
             rolled_back: false,
         }
     }
-    fn begin(&self, _: usize) -> Result<Box<dyn Writer + '_>, String> {
-        Ok(Box::new(Write(self)))
+    fn flash(&self, _: usize, fill: &mut Fill<'_>) -> Result<(), Refusal> {
+        fill(&mut Write(self))?;
+        *self.finished.lock().unwrap() = true;
+        Ok(())
     }
 }
 

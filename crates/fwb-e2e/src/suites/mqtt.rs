@@ -110,30 +110,36 @@ fn discovery(context: &mut Context, start: Instant, id: &str) {
             .strip_suffix("/config")
             .map(str::to_owned)
     };
-    wait_for(WAIT, || context.broker.messages_since(start).len() > ENTITIES.len());
-    std::thread::sleep(Duration::from_millis(500));
-    let mut seen = BTreeSet::new();
-    let mut sound = true;
-    for message in context.broker.messages_since(start) {
-        let Some(topic) = prefix(&message.topic) else { continue };
-        if message.payload.is_empty() {
-            continue;
-        }
-        let mut parts = topic.split('/');
-        let (Some(component), Some(node), Some(object)) = (parts.next(), parts.next(), parts.next()) else {
-            continue;
-        };
-        let config: Value = serde_json::from_str(&message.payload).unwrap_or(Value::Null);
-        sound &= node == id
-            && message.retain
-            && config["unique_id"] == format!("{id}_{object}").as_str()
-            && config["availability_topic"] == format!("{BASE}/status").as_str()
-            && config["device"]["identifiers"][0] == format!("fancy2wled_{id}").as_str();
-        seen.insert(format!("{component}/{object}"));
-    }
     let targets = context.original["targets"].as_array().map_or(0, Vec::len);
     let lights = (0..targets).map(|n| format!("light/target_{n}"));
     let want: BTreeSet<String> = ENTITIES.iter().map(|e| (*e).to_owned()).chain(lights).collect();
+    // the entities announced so far, and whether each message is right
+    let announced = |context: &Context| {
+        let mut seen = BTreeSet::new();
+        let mut sound = true;
+        for message in context.broker.messages_since(start) {
+            let Some(topic) = prefix(&message.topic) else { continue };
+            if message.payload.is_empty() {
+                continue; // an entity being removed
+            }
+            let mut parts = topic.split('/');
+            let (Some(component), Some(node), Some(object)) = (parts.next(), parts.next(), parts.next()) else {
+                continue;
+            };
+            let config: Value = serde_json::from_str(&message.payload).unwrap_or(Value::Null);
+            sound &= node == id
+                && message.retain
+                && config["unique_id"] == format!("{id}_{object}").as_str()
+                && config["availability_topic"] == format!("{BASE}/status").as_str()
+                && config["device"]["identifiers"][0] == format!("fancy2wled_{id}").as_str();
+            seen.insert(format!("{component}/{object}"));
+        }
+        (seen, sound)
+    };
+    // a board sends them a few at a time, between removals: wait for the entities, not for a number of messages
+    wait_for(WAIT, || want.is_subset(&announced(context).0));
+    std::thread::sleep(Duration::from_millis(500));
+    let (seen, sound) = announced(context);
     let missing: Vec<&String> = want.difference(&seen).collect();
     let extra: Vec<&String> = seen.difference(&want).collect();
     let ok = missing.is_empty() && extra.is_empty();

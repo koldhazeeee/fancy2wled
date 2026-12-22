@@ -28,7 +28,7 @@ pub struct Slot {
     pub rolled_back: bool,
 }
 
-/// Where an image goes. Dropping it without finishing abandons the update.
+/// Where the bytes of an image go.
 pub trait Writer {
     /// The next part of the image.
     ///
@@ -36,30 +36,27 @@ pub trait Writer {
     ///
     /// Says why it could not be written.
     fn write(&mut self, data: &[u8]) -> Result<(), String>;
-
-    /// Makes it the image the next start runs.
-    ///
-    /// # Errors
-    ///
-    /// Says why the image was not accepted.
-    fn finish(self: Box<Self>) -> Result<(), String>;
 }
+
+/// A refused or failed upload: the HTTP status and the message.
+pub type Refusal = (u16, String);
+
+/// Writes an image into the opened slot.
+pub type Fill<'a> = dyn FnMut(&mut dyn Writer) -> Result<(), Refusal> + 'a;
 
 /// The board's firmware slots.
 pub trait Firmware: Send + Sync {
     /// The slots now.
     fn slot(&self) -> Slot;
 
-    /// Opens the other slot for an image of `size` bytes.
+    /// Opens the other slot for an image of `size` bytes and passes it to `fill`. When `fill` succeeds the image is made
+    /// the one the next start runs; otherwise it is abandoned.
     ///
     /// # Errors
     ///
-    /// Says why an update cannot start.
-    fn begin(&self, size: usize) -> Result<Box<dyn Writer + '_>, String>;
+    /// What `fill` says, or why the update could not start or finish.
+    fn flash(&self, size: usize, fill: &mut Fill<'_>) -> Result<(), Refusal>;
 }
-
-/// A refusal: status and message.
-type Refusal = (u16, String);
 
 fn refuse<T>(status: u16, message: impl Into<String>) -> Result<T, Refusal> {
     Err((status, message.into()))
@@ -103,38 +100,35 @@ impl<S: Store> Server<'_, S> {
             let kb = slot.max_bytes / 1024;
             return refuse(400, format!("That file is larger than the firmware slot ({kb} KB)."));
         }
-        let mut writer = self
-            .firmware
-            .begin(total)
-            .map_err(|e| (400, format!("The update could not start: {e}")))?;
         self.relay().set_updating(true); // the lights are handed back while the flash is written
-        let mut scanner = MarkScanner::default();
-        let (mut got, mut length) = (0, have);
-        loop {
-            let data = buffer.get(..length).unwrap_or_default();
-            scanner.push(data);
-            writer
-                .write(data)
-                .map_err(|e| (500, format!("Writing to flash failed: {e}")))?;
-            got += length;
-            if got >= total {
-                break;
+        let mut fill = |writer: &mut dyn Writer| {
+            let mut scanner = MarkScanner::default();
+            let (mut got, mut length) = (0, have);
+            loop {
+                let data = buffer.get(..length).unwrap_or_default();
+                scanner.push(data);
+                writer
+                    .write(data)
+                    .map_err(|e| (500, format!("Writing to flash failed: {e}")))?;
+                got += length;
+                if got >= total {
+                    break;
+                }
+                let want = (total - got).min(CHUNK);
+                let Some(space) = buffer.get_mut(..want) else {
+                    break;
+                };
+                length = receive(body, space)?;
             }
-            let want = (total - got).min(CHUNK);
-            let Some(space) = buffer.get_mut(..want) else {
-                break;
-            };
-            length = receive(body, space)?;
-        }
-        if !scanner.found() {
-            return refuse(
-                400,
-                "That file is not a Fancy2WLED firmware (it is for something else). Nothing was changed.",
-            );
-        }
-        writer
-            .finish()
-            .map_err(|e| (400, format!("The update could not be finished: {e}")))
+            if !scanner.found() {
+                return refuse(
+                    400,
+                    "That file is not a Fancy2WLED firmware (it is for something else). Nothing was changed.",
+                );
+            }
+            Ok(())
+        };
+        self.firmware.flash(total, &mut fill)
     }
 
     fn check_update(&mut self, password: Option<&str>, total: usize, now_ms: u64) -> Result<(), Refusal> {

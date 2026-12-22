@@ -28,60 +28,61 @@ the run is kept in `target/e2e/`.
 | # | feature | checked by | C++ | Rust |
 |---|---|---|---|---|
 | **Sync Box input** | | | | |
-| 1 | Decode both boxes' frames, all key sizes | auto | pass | pass on the PC |
-| 2 | Ignore damaged and foreign datagrams; count them; diagnostics file | auto | pass | pass on the PC |
-| 3 | Only accept one box address; report others | auto | pass | pass on the PC; one-box lock by unit test |
-| 4 | Mirror left and right | auto | pass | pass on the PC |
-| 5 | Box zones: first and newer box | auto | pass | pass on the PC |
-| 6 | Box speed detection; scene cuts; arrival statistics | auto | pass | pass on the PC |
+| 1 | Decode both boxes' frames, all key sizes | auto | pass | pass |
+| 2 | Ignore damaged and foreign datagrams; count them; diagnostics file | auto | pass | pass |
+| 3 | Only accept one box address; report others | auto | pass | pass |
+| 4 | Mirror left and right | auto | pass | pass |
+| 5 | Box zones: first and newer box | auto | pass | pass |
+| 6 | Box speed detection; scene cuts; arrival statistics | auto | pass | pass |
 | **WLED output** | | | | |
-| 7 | DDP RGB and RGBW, offsets, chunking, push flag, sequence | auto | pass | pass on the PC |
-| 8 | Keep-alive for a still picture; nothing when unchanged | auto | pass | pass on the PC |
-| 9 | Turn on and set brightness at start; hand back at stop | auto | pass | pass on the PC |
-| 10 | Two targets on one WLED hand back once | auto | pass | pass on the PC |
-| 11 | Up to four targets, 2000 LEDs; add and remove | auto | pass | pass on the PC |
-| 12 | Names resolved, and followed when the address changes | hand | by hand, not done | |
+| 7 | DDP RGB and RGBW, offsets, chunking, push flag, sequence | auto | pass | pass |
+| 8 | Keep-alive for a still picture; nothing when unchanged | auto | pass | pass |
+| 9 | Turn on and set brightness at start; hand back at stop | auto | pass | pass |
+| 10 | Two targets on one WLED hand back once | auto | pass | pass |
+| 11 | Up to four targets, 2000 LEDs; add and remove | auto | pass | pass |
+| 12 | Names resolved, and followed when the address changes | hand | by hand, not done | names work; by hand, not done |
 | **Layouts** | | | | |
-| 13 | Straight run: side, direction, TV part | auto | pass | pass on the PC |
-| 14 | Loop: corner, direction, sides, shift | auto | pass | pass on the PC |
-| 15 | Single colour: four modes, five zone sets | auto | pass | pass on the PC |
-| 16 | Stored calibrated table | auto | pass | pass on the PC |
-| 17 | Smooth beyond the TV; zone edge sharpness; picture map and usage | auto | pass | pass on the PC |
+| 13 | Straight run: side, direction, TV part | auto | pass | pass |
+| 14 | Loop: corner, direction, sides, shift | auto | pass | pass |
+| 15 | Single colour: four modes, five zone sets | auto | pass | pass |
+| 16 | Stored calibrated table | auto | pass | pass |
+| 17 | Smooth beyond the TV; zone edge sharpness; picture map and usage | auto | pass | pass |
 | **Look** | | | | |
-| 18 | Brightness, gamma, saturation, temperature, vibrance, box levels | auto | pass | pass on the PC |
-| 19 | Per target: brightness, saturation, white balance, vivid, linear light, blur, dark outside | auto | pass | pass on the PC |
-| 20 | Smoothing over time; Reaction boost; output rate | auto | pass | pass on the PC |
-| 21 | Motion smoothing; adaptive smoothing; Predict between packets; snap on cuts | auto | pass | pass on the PC |
-| 22 | Black cut-off, hold steady, dither, limit flashes, fade in and out | auto | pass | pass on the PC |
+| 18 | Brightness, gamma, saturation, temperature, vibrance, box levels | auto | pass | pass |
+| 19 | Per target: brightness, saturation, white balance, vivid, linear light, blur, dark outside | auto | pass | pass |
+| 20 | Smoothing over time; Reaction boost; output rate | auto | pass | pass |
+| 21 | Motion smoothing; adaptive smoothing; Predict between packets; snap on cuts | auto | pass | pass |
+| 22 | Black cut-off, hold steady, dither, limit flashes, fade in and out | auto | pass | pass |
 | **Behaviour** | | | | |
-| 23 | TV off: do nothing, hand back, switch off | auto | pass | pass on the PC |
-| 24 | Box silent: hand back; pause and resume | auto | pass | pass on the PC |
-| 25 | Test pattern, markers, light a zone, LED finder | auto | pass | pass on the PC |
-| 26 | Lights handed back before a restart or update | auto | pass | pass on the PC |
+| 23 | TV off: do nothing, hand back, switch off | auto | pass | pass |
+| 24 | Box silent: hand back; pause and resume | auto | pass | pass |
+| 25 | Test pattern, markers, light a zone, LED finder | auto | pass | pass |
+| 26 | Lights handed back before a restart or update | auto | pass | pass |
 | **Govee** | | | | |
-| 27 | Discover and check a light | auto | pass | pass on the PC |
-| 28 | Stream per segment, rate limit, restore state, restore after restart | auto | pass | pass on the PC |
+| 27 | Discover and check a light | auto | pass | pass |
+| 28 | Stream per segment, rate limit, restore state, restore after restart | auto | pass | pass |
 | **Web** | | | | |
-| 29 | Setup page and stylesheet, compression, ETag, 304 | auto | pass | pass on the PC |
-| 30 | Status, Home Assistant summary, zones, live lights | auto | pass | pass on the PC |
-| 31 | Settings: save, live preview, revert, validation errors | auto | pass | pass on the PC |
-| 32 | Export (with and without secrets) and import versions 1 and 2 | auto | pass | pass on the PC |
-| 33 | Page password, lockout, JSON-only POSTs | auto | pass | pass on the PC |
-| 34 | WLED discovery and check | auto | pass | check by unit test; the network search is board code |
+| 29 | Setup page and stylesheet, compression, ETag, 304 | auto | pass | pass |
+| 30 | Status, Home Assistant summary, zones, live lights | auto | pass | pass |
+| 31 | Settings: save, live preview, revert, validation errors | auto | pass | pass |
+| 32 | Export (with and without secrets) and import versions 1 and 2 | auto | pass | pass |
+| 33 | Page password, lockout, JSON-only POSTs | auto | pass | pass |
+| 34 | WLED discovery and check | auto | pass | pass |
 | **Home Assistant** | | | | |
-| 35 | Discovery, state, availability, every command topic | auto | pass | pass on the PC |
-| 36 | Ambient colour; performance statistics | auto | pass | pass on the PC |
+| 35 | Discovery, state, availability, every command topic | auto | pass | pass |
+| 36 | Ambient colour; performance statistics | auto | pass | pass |
 | **Board** | | | | |
-| 37 | Setup access point, captive portal, Wi-Fi scan and save | hand | scan passes; setup by hand, not done | Wi-Fi form and portal by unit test |
-| 38 | Status LED colours; button tap and factory reset | hand | by hand, not done | |
-| 39 | Update over Wi-Fi: password, lockout, bad files, rollback | auto + hand | automatic part passes | automatic part passes on the PC; upload rules by unit test |
-| 40 | Reboot, factory reset, reset reason | auto + hand | automatic part passes | restart passes on the PC |
+| 37 | Setup access point, captive portal, Wi-Fi scan and save | hand | scan passes; setup by hand, not done | scan passes; setup by hand, not done |
+| 38 | Status LED colours; button tap and factory reset | hand | by hand, not done | by hand, not done |
+| 39 | Update over Wi-Fi: password, lockout, bad files, rollback | auto + hand | automatic part passes | automatic part passes; rollback seen |
+| 40 | Reboot, factory reset, reset reason | auto + hand | automatic part passes | restart passes |
 | **Upgrade** | | | | |
-| 41 | C++ -> Rust over Wi-Fi keeps every setting | hand (needs the update password) | pass | first firmware |
-| 42 | Rust -> C++ keeps every setting | hand (needs the update password) | pass | first firmware |
+| 41 | C++ -> Rust over Wi-Fi keeps every setting | hand (needs the update password) | pass | over USB pass; by hand not done |
+| 42 | Rust -> C++ keeps every setting | hand (needs the update password) | pass | by hand, not done |
 
 The C++ column is from firmware 0.5.4 on the board. Every section of the test has passed, though not all in one single
-run: mistakes in the test itself were fixed and the affected sections run again.
+run: mistakes in the test itself were fixed and the affected sections run again. The Rust column is from the Rust
+firmware on the board, where the whole test passes in one run (on a PC too).
 
 ## Checks by hand
 
@@ -94,4 +95,4 @@ run: mistakes in the test itself were fixed and the affected sections run again.
   compare the settings and the export with those from before.
 
 RGBW output (part of 7) cannot be switched on through the web API, so it is checked by the core tests only. Rows 41 and
-42 were checked with the first Rust firmware, which has no lights yet; repeat them with each release.
+42 were tried over Wi-Fi with the first Rust firmware (stage 3), which had no lights yet; repeat them with each release.

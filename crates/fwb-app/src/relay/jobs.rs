@@ -61,6 +61,12 @@ pub(super) enum Kind {
     ProbeGovee,
 }
 
+impl Kind {
+    const fn changes_wled(&self) -> bool {
+        matches!(self, Self::PrepareWled { .. } | Self::RestoreWled { .. })
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct Request {
     pub(super) target: usize,
@@ -269,20 +275,16 @@ impl Relay {
         true
     }
 
-    /// A stream is starting on this WLED: its state from before is still being read.
+    /// A job that reads or changes this target's WLED is waiting or running.
     #[must_use]
-    pub fn preparing(&self, target: usize) -> bool {
-        self.running == Some((target, true))
-            || self
-                .queue
-                .iter()
-                .any(|r| r.target == target && matches!(r.kind, Kind::PrepareWled { .. }))
+    pub fn changing(&self, target: usize) -> bool {
+        self.running == Some((target, true)) || self.queue.iter().any(|r| r.target == target && r.kind.changes_wled())
     }
 
     /// The next job, with what it needs to know as it is now.
     pub fn take_job(&mut self, now_ms: u32) -> Option<Job> {
         let request = self.queue.pop_front()?;
-        self.running = Some((request.target, matches!(request.kind, Kind::PrepareWled { .. })));
+        self.running = Some((request.target, request.kind.changes_wled()));
         let current = self
             .config
             .settings

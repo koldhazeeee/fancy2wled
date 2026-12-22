@@ -11,6 +11,7 @@ pub mod adaptive;
 pub mod auth;
 pub mod ddp;
 pub mod delay;
+pub mod dns;
 pub mod finish;
 pub mod frame;
 pub mod govee;

@@ -67,13 +67,13 @@ const fn signed_until(until: u32, now: u32) -> i32 {
     until.wrapping_sub(now).cast_signed()
 }
 
-/// The running relay.
+/// The running relay. Its large parts are on the heap: a board's threads have small stacks.
 pub struct Relay {
     config: Config,
-    input: input::BoxInput,
-    targets: [target::Target; MAX_TARGETS],
+    input: Box<input::BoxInput>,
+    targets: Box<[target::Target; MAX_TARGETS]>,
     queue: VecDeque<jobs::Request>,
-    /// The target of the job being run, and whether it prepares a WLED.
+    /// The target of the job being run, and whether it reads or changes a WLED.
     running: Option<(usize, bool)>,
     finder_target: Option<usize>,
     /// A picture arrived since the last step.
@@ -100,8 +100,8 @@ impl Relay {
     #[must_use]
     pub fn new(config: Config) -> Self {
         let mut relay = Self {
-            input: input::BoxInput::default(),
-            targets: core::array::from_fn(|_| target::Target::default()),
+            input: Box::default(),
+            targets: Box::new(core::array::from_fn(|_| target::Target::default())),
             queue: VecDeque::new(),
             running: None,
             finder_target: None,

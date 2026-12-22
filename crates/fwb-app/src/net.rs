@@ -65,6 +65,8 @@ pub trait MqttSession: Send {
     fn subscribe(&mut self, filter: &str);
     /// The next event, without waiting.
     fn poll(&mut self) -> Option<MqttEvent>;
+    /// Bytes published that have not gone out yet (and so are still held in memory).
+    fn backlog(&self) -> usize;
 }
 
 /// The blocking calls of the background jobs and the setup page.

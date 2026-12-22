@@ -3,6 +3,12 @@
 
 use serde_json::{Number, Value};
 
+/// An object with these fields, moved in: the `json!` macro copies nested values, and on the board a settings reply
+/// held twice or three times over is what runs out of memory.
+pub(crate) fn object<const N: usize>(fields: [(&str, Value); N]) -> Value {
+    Value::Object(fields.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
+}
+
 /// A float as the C++ firmware printed it: `ArduinoJson` shows one with at most seven significant digits (six decimals
 /// below ten, five below a hundred), so a stored 1.3000001 reads 1.3.
 pub(crate) fn number(x: f32) -> Value {

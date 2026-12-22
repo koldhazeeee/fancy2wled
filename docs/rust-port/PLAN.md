@@ -27,6 +27,7 @@ rebuilt, and reading the old settings would be the biggest risk. `fwb-core` is `
 | `esp-idf-svc` / `esp-idf-hal` / `esp-idf-sys` | 0.54.2 / 0.48.0 / 0.39.0 |
 | ESP-IDF | 6.1.1 |
 | `mdns` component | 1.16.1 |
+| `mqtt` component | 1.1.0, held: 1.2.0 sends an event that `esp-idf-svc` 0.54.2 panics on |
 | `libm` | 0.2.16 |
 | `flate2` (build only: compresses the page) | 1.1.11 |
 | `libc` (firmware only) | 0.2.191, held: `esp-idf-sys` 0.39.0 does not build with 0.2.192 |
@@ -126,6 +127,43 @@ What stage 8 has to provide on the board, all behind traits: sockets and the HTT
 Wi-Fi scan, ESP-IDF's MQTT client, the firmware slots, the settings and Govee stores, and the facts and measurements in
 the status.
 
+## Stage 8 results
+
+`firmware/` now drives the board for `fwb-app`: Wi-Fi with the setup access point and captive portal, the sockets, web
+server and WLED search, MQTT, the firmware slots with rollback, the light, the button and the measurements.
+
+On the board, written into the spare slot over USB as an update would leave it:
+
+- every setting is as the C++ firmware gave it (configuration and export the same apart from the firmware version);
+- the whole end-to-end test passes in one run: 386 checks, 38 of the 42 features (the other four need hands);
+- it finds the WLEDs by mDNS and scans Wi-Fi;
+- twice while being brought up a new image crashed at start, and the installed bootloader brought the old one back.
+
+The image is 1.9 MB of a 3.3 MB slot (C++: 1.2 MB). Memory, in KB of 1000 bytes:
+
+| | C++ 0.5.4 | Rust |
+|---|---|---|
+| free while streaming | about 170 KB | about 148 KB |
+| lowest since boot, normal running | 133 KB (one reading) | 97 KB |
+| lowest during the whole end-to-end test | not measured | 59 KB |
+
+So **the Rust firmware uses more memory than the C++ one**, against the target of not less free: a task for stage 9.
+
+What a board needed that the PC did not show:
+
+- The relay's large parts live on the heap: on the main task's stack they overflowed it at start.
+- Rust restarts when an allocation fails, and an import ran out: large replies are streamed, JSON values are moved
+  rather than copied, and Home Assistant announcements are made and sent a few at a time.
+- ESP-IDF's MQTT client looks at its queue once a second unless told otherwise (now 50 ms).
+- The finder holds a new stream back while it reads a real WLED, which takes long enough for a stream to start.
+
+Changes to the test, for real lights and a real network: the packet check parks the targets instead of reverting the
+preview (a real Govee light is slow to hand back, which delayed the next check); the output-rate limits allow a frame on
+every tick plus one for every box frame, which is what both firmwares do; announcements are waited for by name.
+
+Not tried by hand yet: the setup access point, the light's colours, the button, an upload through the setup page with
+the update password, and a factory reset.
+
 ## Found while testing the C++ firmware
 
 - A normal save made while the setup page's live preview is on (*Pause*, *Save and connect* for MQTT) saves the preview
@@ -159,7 +197,7 @@ too, where its `atoms3-phonecal` build still serves `/calibrate`).
 | 5 | Settings: model, flash keys, validation, config, export and import | the configuration tests pass on the PC | done |
 | 6 | Relay: WLED and Govee outputs, TV off, fades, test pattern, markers, finder | the relay tests pass on the PC | done |
 | 7 | Web API, setup page without phone calibration, MQTT and Home Assistant | the whole end-to-end test passes on the PC | done |
-| 8 | Firmware: setup access point, mDNS, LED, button, updates | the whole end-to-end test passes on the board | |
+| 8 | Firmware: setup access point, mDNS, LED, button, updates | the whole end-to-end test passes on the board | done |
 | 9 | Speed pass and a day-long soak | the targets below, measured | |
 | 10 | Release: CI builds the image, docs updated, C++ removed | | |
 

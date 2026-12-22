@@ -78,7 +78,9 @@ fn smoothing(context: &mut Context) -> Res<()> {
     context
         .report
         .check(20, "smoothing eases in", ok, format!("first {first}, last {last}"));
-    for (fps, range) in [(30, 24..=36), (60, 48..=68)] {
+    // Frames go out on every tick, and at once when a box frame arrives: between the tick rate and the tick rate plus
+    // the box's 16 a second, depending on how evenly the network delivers the box's frames.
+    for (fps, range) in [(30, 24..=47), (60, 48..=77)] {
         context.apply(|s| {
             s["look"]["smoothing"] = json!(0.95);
             s["look"]["fps"] = json!(fps);
@@ -88,8 +90,13 @@ fn smoothing(context: &mut Context) -> Res<()> {
         context.sync_box.show(solid([255; 3]));
         std::thread::sleep(Duration::from_millis(100));
         let from = Instant::now();
-        std::thread::sleep(Duration::from_millis(1000));
-        let frames = context.wled.frames_since(0, from).len();
+        // Count over two seconds, as Wi-Fi delivers in bursts, and keep turning the picture around: it would settle
+        // within the second otherwise, and settled pictures are not resent.
+        for level in [255, 0, 255, 0] {
+            context.sync_box.show(solid([level; 3]));
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        let frames = context.wled.frames_since(0, from).len() / 2;
         context.report.check(
             20,
             &format!("{fps} frames a second while moving"),

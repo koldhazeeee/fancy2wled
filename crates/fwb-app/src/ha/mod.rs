@@ -43,6 +43,28 @@ pub(crate) fn base_topic(configured: &str, id: &str) -> String {
     }
 }
 
+/// Announcements wait while this many bytes are still to go out: all 45 at once, again after each change, is memory a
+/// board does not have.
+const BACKLOG: usize = 4096;
+
+/// Publishes the announcements from number `next` on while the backlog is small; `make` produces them all, in the same
+/// order every time. Returns where to carry on, or `None` when all have gone.
+fn send_from(
+    session: &mut dyn MqttSession,
+    next: usize,
+    make: impl FnOnce(&mut dyn FnMut(&str, &str)),
+) -> Option<usize> {
+    let (mut number, mut sent) = (0, next);
+    make(&mut |topic, payload| {
+        if number == sent && session.backlog() < BACKLOG {
+            session.publish(topic, payload.as_bytes(), true, true);
+            sent += 1;
+        }
+        number += 1;
+    });
+    (sent < number).then_some(sent)
+}
+
 /// Statistics only the platform can measure.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BoardStats {
@@ -102,6 +124,8 @@ pub struct HomeAssistant {
     ambient_checked_ms: u32,
     ambient_sent_ms: u32,
     ambient: Option<[u8; 3]>,
+    /// The next announcement to send, while they are going out.
+    announcing: Option<usize>,
 }
 
 impl HomeAssistant {
@@ -141,6 +165,7 @@ impl HomeAssistant {
         }
         self.session = None;
         self.connected = false;
+        self.announcing = None;
     }
 
     fn start<S: Store>(&mut self, around: &Around<'_, S>, mqtt: &dyn Mqtt) {
@@ -169,27 +194,30 @@ impl HomeAssistant {
         }
     }
 
-    fn discover<S: Store>(&mut self, around: &Around<'_, S>) {
-        let messages = discovery::Discovery {
-            prefix: &self.discovery,
-            base: &self.base,
-            id: &around.device.id,
-            version: &around.device.version,
-            url: format!("http://{}/", around.device.ip),
-            out: Vec::new(),
-        }
-        .all(around.app.live());
-        for (topic, payload) in messages {
-            self.publish(&topic, &payload, true, true);
-        }
+    /// Sends the announcements not yet gone, a few at a time.
+    fn announce<S: Store>(&mut self, around: &Around<'_, S>) {
+        let (Some(next), Some(session)) = (self.announcing, &mut self.session) else {
+            return;
+        };
+        self.announcing = send_from(session.as_mut(), next, |publish| {
+            discovery::Discovery {
+                prefix: &self.discovery,
+                base: &self.base,
+                id: &around.device.id,
+                version: &around.device.version,
+                url: format!("http://{}/", around.device.ip),
+                publish,
+            }
+            .all(around.app.live());
+        });
     }
 
-    fn on_connected<S: Store>(&mut self, around: &Around<'_, S>) {
+    fn on_connected(&mut self) {
         self.connected = true;
         self.error.clear();
         let status = self.topic("status");
         self.publish(&status, "online", true, true);
-        self.discover(around);
+        self.announcing = Some(0);
         for filter in [
             "sync/set",
             "look/+/set",
@@ -209,7 +237,7 @@ impl HomeAssistant {
         let mut after = After::Nothing;
         while let Some(event) = self.session.as_mut().and_then(|s| s.poll()) {
             match event {
-                MqttEvent::Connected => self.on_connected(around),
+                MqttEvent::Connected => self.on_connected(),
                 MqttEvent::Disconnected => {
                     self.connected = false;
                     if self.error.is_empty() {
@@ -321,10 +349,14 @@ impl HomeAssistant {
             let targets = state::targets_key(around.app.live());
             if targets != self.last_targets {
                 if !self.last_targets.is_empty() {
-                    self.discover(around);
+                    self.announcing = Some(0);
                 }
                 self.last_targets = targets;
             }
+        }
+        self.announce(around);
+        if self.announcing.is_some() {
+            return after; // the state follows once the entities are all announced, as before
         }
         if statistics && now.wrapping_sub(self.perf_ms) >= 5000 {
             self.perf_ms = now;
@@ -338,5 +370,47 @@ impl HomeAssistant {
         self.publish_ambient(around);
         self.publish_state(around);
         after
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Holds what is published until "sent", as the board's client does.
+    #[derive(Default)]
+    struct Slow {
+        held: usize,
+        topics: Vec<String>,
+    }
+
+    impl MqttSession for Slow {
+        fn publish(&mut self, topic: &str, payload: &[u8], _: bool, _: bool) {
+            self.held += payload.len();
+            self.topics.push(topic.to_owned());
+        }
+        fn subscribe(&mut self, _: &str) {}
+        fn poll(&mut self) -> Option<MqttEvent> {
+            None
+        }
+        fn backlog(&self) -> usize {
+            self.held
+        }
+    }
+
+    #[test]
+    fn announcements_go_out_in_turn_without_piling_up() {
+        let payload = "x".repeat(1500);
+        let make = |publish: &mut dyn FnMut(&str, &str)| (0..10).for_each(|i| publish(&i.to_string(), &payload));
+        let mut session = Slow::default();
+        let (mut next, mut steps) = (Some(0), 0);
+        while let Some(from) = next {
+            next = send_from(&mut session, from, make);
+            assert!(session.held < BACKLOG + payload.len(), "{} bytes held", session.held);
+            session.held = 0; // the network took them
+            steps += 1;
+        }
+        let want: Vec<String> = (0..10).map(|i| i.to_string()).collect();
+        assert_eq!((session.topics, steps), (want, 4));
     }
 }

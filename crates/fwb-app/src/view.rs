@@ -53,7 +53,7 @@ fn target_json(target: &Target, stored: Option<&[[u8; 4]]>, geometry: Geometry) 
         .iter()
         .map(|&u| rounded(u, 10.0))
         .collect();
-    json!({
+    let mut out = json!({
         "name": target.name,
         "kind": if target.kind == TargetKind::Govee { "govee" } else { "wled" },
         "sharp": target.sharp,
@@ -87,8 +87,16 @@ fn target_json(target: &Target, stored: Option<&[[u8; 4]]>, geometry: Geometry) 
             "shift": target.shift,
             "hasTable": stored.is_some(),
         },
-        "usage": usage,
-    })
+    });
+    insert(&mut out, "usage", Value::Array(usage));
+    out
+}
+
+/// Adds a field by moving it in.
+fn insert(object: &mut Value, key: &str, value: Value) {
+    if let Some(object) = object.as_object_mut() {
+        object.insert(key.to_owned(), value);
+    }
 }
 
 /// The whole configuration. `stored` gives each target's calibration.
@@ -100,14 +108,15 @@ pub(crate) fn settings_json<'a>(s: &Settings, stored: impl Fn(usize) -> Option<&
         .enumerate()
         .map(|(i, t)| target_json(t, stored(i), geometry))
         .collect();
-    let first = targets.first().cloned().unwrap_or(Value::Null);
+    let part = |key: &str| {
+        let first = targets.first().and_then(|t| t.get(key));
+        first.cloned().unwrap_or(Value::Null)
+    };
+    // the first target also under its old names, for tools written for one target
+    let (wled, layout) = (part("wled"), part("layout"));
     let l = &s.look;
     let m = &s.mqtt;
-    json!({
-        "targets": targets,
-        // the first target also under its old names, for tools written for one target
-        "wled": first.get("wled"),
-        "layout": first.get("layout"),
+    let mut out = json!({
         "look": {
             "brightness": number(l.brightness),
             "gamma": number(l.gamma),
@@ -153,5 +162,9 @@ pub(crate) fn settings_json<'a>(s: &Settings, stored: impl Fn(usize) -> Option<&
         },
         "ota": { "enabled": s.update_on, "passSet": !s.update_password.is_empty() },
         "security": { "pagePass": !s.page_password.is_empty() },
-    })
+    });
+    for (key, value) in [("targets", Value::Array(targets)), ("wled", wled), ("layout", layout)] {
+        insert(&mut out, key, value);
+    }
+    out
 }

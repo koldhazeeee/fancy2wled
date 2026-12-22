@@ -269,13 +269,13 @@ impl<S: Store> App<S> {
                 }))
             })
             .collect();
-        json!({
-            "format": EXPORT_FORMAT,
-            "version": EXPORT_VERSION,
-            "firmware": env!("CARGO_PKG_VERSION"),
-            "config": config,
-            "tables": tables,
-        })
+        crate::json::object([
+            ("format", json!(EXPORT_FORMAT)),
+            ("version", json!(EXPORT_VERSION)),
+            ("firmware", json!(env!("CARGO_PKG_VERSION"))),
+            ("config", config),
+            ("tables", Value::Array(tables)),
+        ])
     }
 
     /// Loads an export file: everything or nothing.

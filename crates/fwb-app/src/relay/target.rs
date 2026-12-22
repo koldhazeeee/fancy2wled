@@ -225,6 +225,8 @@ pub(super) struct Target {
     pub(super) wled_name: String,
     pub(super) delay: Delay,
     pub(super) finder: Finder,
+    /// The finder is reading this WLED: no stream starts meanwhile.
+    pub(super) held_for_finder: bool,
     pub(super) test_until_ms: Option<u32>,
     pub(super) mark: Mark,
 }
@@ -265,6 +267,7 @@ impl Default for Target {
             wled_name: String::new(),
             delay: Delay::default(),
             finder: Finder::default(),
+            held_for_finder: false,
             test_until_ms: None,
             mark: Mark::default(),
         }

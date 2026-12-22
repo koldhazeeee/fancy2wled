@@ -53,6 +53,14 @@ impl Relay {
         })
     }
 
+    /// The finder is about to read the WLED on `target`: the relay starts nothing there until the session opens or
+    /// the hold is lifted, so a stream cannot switch it on while it is read.
+    pub fn finder_hold(&mut self, target: usize, hold: bool) {
+        if let Some(t) = self.targets.get_mut(target) {
+            t.held_for_finder = hold;
+        }
+    }
+
     /// Ends the session on another target.
     fn end_other_session(&mut self, target: usize) {
         if let Some(other) = self.finder_target.filter(|&o| o != target)
@@ -117,6 +125,7 @@ impl Relay {
             .filter(|b| b.host == host)
             .map(|b| (b.on, b.brightness));
         self.open_session(target, total, streamed.or(info.state), now_ms);
+        self.finder_hold(target, false);
         if let Some(t) = self.targets.get_mut(target) {
             t.wled_ok = true;
             t.wled_leds = info.leds;

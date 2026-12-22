@@ -91,8 +91,11 @@ fraction.
 - A Govee light's state from before the stream is recorded before the light is switched on, not after, so a restart at
   any moment keeps it.
 - Markers on a switched-off target prepare it once, not on every pass of the relay loop.
-- The LED finder waits for a stream that is just starting before it reads what to hand back.
+- The LED finder lets a stream that is starting or stopping on the WLED finish, and holds a new one back, while it
+  reads what to hand back.
 - The setup page does not offer the camera calibration.
+- No PlatformIO over-the-air upload (`espota`, `pio run -e atoms3-ota`): PlatformIO does not build the Rust firmware.
+  Updates go through the setup page.
 
 ## Home Assistant
 

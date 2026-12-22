@@ -365,6 +365,9 @@ impl Relay {
         let Some(t) = self.targets.get_mut(i) else {
             return false;
         };
+        if t.held_for_finder {
+            return false; // nothing starts while the finder reads the WLED
+        }
         if t.finder.end_pending {
             self.finish_finder(i, now_ms, wire);
             return false;
