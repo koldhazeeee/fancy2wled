@@ -33,6 +33,8 @@ jobs:
         run: python test/test_capture_tools.py
       - name: The image size check
         run: python test/test_check_size.py
+      - name: The checks on the release files
+        run: python test/test_package_firmware.py
       - name: The soak test's report
         run: python test/test_soak_log.py
       - name: How smooth and how quick the timing settings are (the figures in docs/LATENCY.md)
@@ -50,6 +52,60 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      # the same black-box test as on a board, against the relay running on this computer (38 of the 42 features; the
+      # others need hands or a board, see docs/rust-port/FEATURES.md)
+      - name: End-to-end test against the PC server
+        run: |
+          cargo build --locked -p fwb-host -p fwb-e2e
+          ./target/debug/fwb-host --port 8080 > fwb-host.log 2>&1 &
+          for i in $(seq 30); do curl -sf -o /dev/null http://127.0.0.1:8080/api/status && break; sleep 1; done
+          ./target/debug/fwb-e2e 127.0.0.1:8080 || { tail -n 100 fwb-host.log; exit 1; }
+  # the Rust firmware: the files a release publishes are made here, so what was checked is what is published
+  rust-firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12' }
+      # Espressif's Xtensa Rust, the version in docs/rust-port/PLAN.md
+      - uses: esp-rs/xtensa-toolchain@v1.7.0
+        with:
+          version: '1.100.0.0'
+          buildtargets: esp32s3
+          ldproxy: true
+      # ESP-IDF and its compilers (about 1 GB) and what was built from them
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.espressif
+            ~/.cargo/bin/espflash
+            firmware/target
+          key: fw-${{ runner.os }}-${{ hashFiles('firmware/Cargo.toml', 'firmware/Cargo.lock', 'firmware/sdkconfig.defaults', 'firmware/.cargo/config.toml') }}
+      - name: espflash, which makes the firmware files
+        run: |
+          [ -x ~/.cargo/bin/espflash ] && exit 0
+          sudo apt-get update && sudo apt-get install -y libudev-dev
+          rustup toolchain install
+          cargo install espflash --version 4.7.0 --locked
+      - run: cargo fmt --check
+        working-directory: firmware
+      - run: cargo clippy --release --locked -- -D warnings
+        working-directory: firmware
+      - run: cargo build --release --locked
+        working-directory: firmware
+      # makes firmware/out/, and fails if a board would not take the update image or start from the install one
+      - run: python tools/package_firmware.py
+      - name: The setup page's own check of the update image
+        run: |
+          rustup toolchain install
+          cargo run -q -p fwb-core --example check_image --locked -- $(ls firmware/out/*.bin | grep -v -- -install)
+      - name: Firmware size
+        run: python tools/check_size.py --partitions firmware/partitions.csv $(ls firmware/out/*.bin | grep -v -- -install)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware-rust
+          path: firmware/out/
+          if-no-files-found: error
   firmware:
     runs-on: ubuntu-latest
     steps:

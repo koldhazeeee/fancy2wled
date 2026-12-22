@@ -210,6 +210,22 @@ check for 3.4 of its 24 hours (no restart, lowest free memory 127 KB, memory fla
 review fixes on the board. With those fixes the whole test passes there (386 of 386), and the delay measured 2.6 to 2.7 ms
 in two runs (2.5 ms in the one run before).
 
+The day-long run was not finished, by decision: the second run, with the fixes, passed every check for 2.0 hours (no
+restart, lowest free memory 128 KB, memory flat). Nothing longer than 3.4 hours has been soaked.
+
+## Stage 10: release
+
+Done so far:
+
+- CI builds the Rust firmware (format, lints, the two release files, their checks and the size) and runs the end-to-end
+  test against the PC server. **Neither has run on GitHub yet**: that needs the branch pushed.
+- A tag publishes the files that CI job built: the update image, the first-install image and their checksums.
+  `tools/package_firmware.py` makes and checks them, on this computer too.
+- The bootloader reads flash in quad mode, as the C++ one did. **Not yet tried on a board**, nor is the install image.
+
+Left: try both on a board, the checks by hand, the documents (README, OTA, changelog), the version number, then remove
+the C++ firmware.
+
 ## Found while testing the C++ firmware
 
 - A normal save made while the setup page's live preview is on (*Pause*, *Save and connect* for MQTT) saves the preview
@@ -244,8 +260,8 @@ too, where its `atoms3-phonecal` build still serves `/calibrate`).
 | 6 | Relay: WLED and Govee outputs, TV off, fades, test pattern, markers, finder | the relay tests pass on the PC | done |
 | 7 | Web API, setup page without phone calibration, MQTT and Home Assistant | the whole end-to-end test passes on the PC | done |
 | 8 | Firmware: setup access point, mDNS, LED, button, updates | the whole end-to-end test passes on the board | done |
-| 9 | Speed pass and a day-long soak | the targets below, measured | measured; full-length soak running |
-| 10 | Release: CI builds the image, docs updated, C++ removed | | |
+| 9 | Speed pass and a day-long soak | the targets below, measured | done, but for the full-length soak |
+| 10 | Release: CI builds the image, docs updated, C++ removed | | in progress |
 
 Stage 3 is early on purpose: booting a new ESP-IDF application on the old bootloader is the biggest risk.
 
@@ -271,10 +287,11 @@ above are accepted only when measured.
 powershell -ExecutionPolicy Bypass -File firmware\build.ps1
 ```
 
-writes `firmware\out\fancy2wled-atoms3-<version>.bin` and checks that the setup page would accept it. It needs:
+writes `firmware\out\fancy2wled-atoms3-<version>.bin` (for the setup page's update), `...-install.bin` (a first install
+over USB, `espflash write-bin 0x0`, which erases the settings) and `SHA256SUMS.txt`, and checks them. It needs:
 
 - the *Visual Studio Build Tools* (C++ workload): Espressif publishes the Xtensa compiler for Windows only for MSVC;
-- `espup install --targets esp32s3 --std`, `cargo install ldproxy`, and `espflash`;
+- Python, `espup install --targets esp32s3 --std`, `cargo install ldproxy`, and `espflash`;
 - a build directory with a short path and no spaces (ESP-IDF cannot use others): `C:\fwb-target` unless
   `CARGO_TARGET_DIR` says otherwise. ESP-IDF and its compilers go to `%USERPROFILE%\.espressif`.
 

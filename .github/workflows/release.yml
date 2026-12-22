@@ -1,9 +1,10 @@
 name: release
 # Publishes a GitHub release with the firmware files when a version tag is pushed:
-#     git tag v0.2.0 && git push origin v0.2.0
-# The tag must match FWB_VERSION in platformio.ini (bump it first), so a release never carries a firmware that reports another version, and
-# CHANGELOG.md must have a section for the version: it becomes the top of the release page.
-# Nothing is published unless every test passes: the release job waits for the same checks as ci.yml (needs: checks).
+#     git tag v0.6.0 && git push origin v0.6.0
+# The tag must match the version in Cargo.toml and firmware/Cargo.toml (bump both first), so a release never carries a
+# firmware that reports another version, and CHANGELOG.md must have a section for it: it becomes the top of the release page.
+# Nothing is published unless every test passes: the release job waits for the same checks as ci.yml (needs: checks), and
+# publishes the very files that job built and checked.
 on:
   push:
     tags: ['v*']
@@ -19,17 +20,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: { python-version: '3.12' }
-      - run: pip install platformio==6.2.0
-      - uses: actions/cache@v6
-        with:
-          path: ~/.platformio
-          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
 
       - name: The tag must match the firmware version
-        run: |
-          v=$(sed -n 's/.*FWB_VERSION=\\"\([^\\"]*\)\\".*/\1/p' platformio.ini | head -1)
-          echo "platformio.ini says $v, the tag is $GITHUB_REF_NAME"
-          [ -n "$v" ] && [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME does not match FWB_VERSION $v in platformio.ini"; exit 1; }
+        run: python tools/package_firmware.py --check-version "$GITHUB_REF_NAME"
 
       - name: The changelog must describe this version
         run: |
@@ -39,23 +32,15 @@ jobs:
           [ -s changes.md ] || { echo "::error::CHANGELOG.md has no section for $ver (add a '## $ver - date' heading and its list, then tag again)"; exit 1; }
           cat changes.md
 
-      - run: pio run -e atoms3
-      - run: pio run -e atoms3-phonecal
-      - name: Firmware size
-        run: python tools/check_size.py .pio/build/atoms3/firmware.bin .pio/build/atoms3-phonecal/firmware.bin
+      - uses: actions/download-artifact@v7
+        with:
+          name: firmware-rust
+          path: dist
 
-      - name: Name the files and check them
+      - name: Check the files arrived whole
         run: |
-          ver="${GITHUB_REF_NAME#v}"
-          mkdir dist
-          cp .pio/build/atoms3/firmware.bin "dist/fancy2wled-atoms3-$ver.bin"
-          cp .pio/build/atoms3-phonecal/firmware.bin "dist/fancy2wled-atoms3-phonecal-$ver.bin"
-          for f in dist/*.bin; do
-            # an ESP32 app image (magic 0xE9) that carries the marker the setup page's update looks for (see docs/OTA.md)
-            [ "$(head -c1 "$f" | od -An -tx1 | tr -d ' ')" = "e9" ] || { echo "::error::$f is not an app image"; exit 1; }
-            grep -q 'FANCY2WLED-IMAGE-MARK-1' "$f" || { echo "::error::$f lacks the update marker"; exit 1; }
-          done
-          (cd dist && sha256sum *.bin > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          cd dist
+          sha256sum -c SHA256SUMS.txt
 
       - name: Create the release
         env:
@@ -64,9 +49,11 @@ jobs:
           ver="${GITHUB_REF_NAME#v}"
           { echo "## What changed"; echo; cat changes.md; echo; } > notes.md
           cat >> notes.md <<EOF
-          **Update an installed board:** setup page > *Firmware updates* > choose \`fancy2wled-atoms3-$ver.bin\` (the normal build) and enter your update password. See docs/OTA.md.
-          \`fancy2wled-atoms3-phonecal-$ver.bin\` is the build with the phone-camera calibration. \`SHA256SUMS.txt\` has the checksums.
-          **First time (USB):** \`pio run -e atoms3 -t upload\` from a checkout of this tag.
+          **Update an installed board** (keeps your settings): setup page > *Firmware updates* > choose \`fancy2wled-atoms3-$ver.bin\` and enter your update password. See docs/OTA.md.
+
+          **A new board, over USB:** \`espflash write-bin 0x0 fancy2wled-atoms3-$ver-install.bin\`. This **erases all settings**, so never use it to update a board you have set up.
+
+          \`SHA256SUMS.txt\` has the checksums.
 
           EOF
           gh release create "$GITHUB_REF_NAME" dist/* --title "Fancy2WLED $ver" --notes-file notes.md --generate-notes

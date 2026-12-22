@@ -1,5 +1,6 @@
-# The installed (C++-era) bootloader takes the flash settings from the application's header: keep them as the C++ image has them
-CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+# Quad reads, which the C++ firmware's bootloader also switches on. Image headers still say DIO (the ROM starts that way and
+# the bootloader switches), which is what the installed bootloader expects; tools/package_firmware.py checks it.
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
 CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
 # a new image stays "pending" until the application confirms it; a restart before that brings the old firmware back
