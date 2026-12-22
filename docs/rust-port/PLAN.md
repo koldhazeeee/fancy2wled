@@ -221,9 +221,12 @@ Done so far:
   test against the PC server. **Neither has run on GitHub yet**: that needs the branch pushed.
 - A tag publishes the files that CI job built: the update image, the first-install image and their checksums.
   `tools/package_firmware.py` makes and checks them, on this computer too.
-- The bootloader reads flash in quad mode, as the C++ one did. **Not yet tried on a board**, nor is the install image.
+- The firmware is built for quad flash mode, as the C++ one was. On the board, updated into the spare slot (so still on
+  its C++-era bootloader), the whole end-to-end test passes (389 of 389), the delay measures 2.6 ms and the settings are
+  unchanged. **The new bootloader and the install image have not been on a board**: that takes a full flash, which erases
+  the settings.
 
-Left: try both on a board, the checks by hand, the documents (README, OTA, changelog), the version number, then remove
+Left: try the install image on a board, the checks by hand, the documents (README, OTA, changelog), the version number, then remove
 the C++ firmware.
 
 ## Found while testing the C++ firmware
