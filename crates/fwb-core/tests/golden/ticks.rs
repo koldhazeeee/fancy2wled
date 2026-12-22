@@ -1,10 +1,12 @@
 //! Whole output ticks recorded from the C++ core (`tools/gen_tick_vectors.cpp`): the same settings, pictures and state
-//! must give the same bytes.
+//! must give the same bytes. The C++ core works in decimals and this one in whole numbers, so a value close to where
+//! two levels meet may round the other way: no byte may be more than one off, and only a few may differ at all.
 
 use fwb_core::ddp::Pixels;
 use fwb_core::finish::{FinishBuffers, FinishParams};
-use fwb_core::frame::{Picture, Rgbf};
+use fwb_core::frame::Picture;
 use fwb_core::layout::Entry;
+use fwb_core::level::Colour;
 use fwb_core::mix::{self, LinearLight};
 use fwb_core::output::{self, TargetBuffers, TargetParams, TargetState};
 use fwb_core::single;
@@ -17,12 +19,12 @@ struct Strip {
     table: Vec<Entry>,
     smooth_percent: i32,
     span: Option<(i32, i32)>,
-    wanted: Vec<Rgbf>,
-    shown: Vec<Rgbf>,
-    held: Vec<Rgbf>,
-    residual: Vec<Rgbf>,
+    wanted: Vec<Colour>,
+    shown: Vec<Colour>,
+    held: Vec<Colour>,
+    residual: Vec<[i8; 3]>,
     dark: Vec<bool>,
-    finished: Vec<Rgbf>,
+    finished: Vec<Colour>,
     state: TargetState,
 }
 
@@ -42,7 +44,7 @@ impl Strip {
             })
             .collect();
         assert_eq!(table.len(), leds);
-        let zeros = vec![[0.0; 3]; leds];
+        let zeros = vec![[0; 3]; leds];
         Self {
             table,
             smooth_percent: number(fields[1]),
@@ -50,7 +52,7 @@ impl Strip {
             wanted: zeros.clone(),
             shown: zeros.clone(),
             held: zeros.clone(),
-            residual: zeros.clone(),
+            residual: vec![[0; 3]; leds],
             dark: vec![false; leds],
             finished: zeros,
             state: TargetState::default(),
@@ -67,7 +69,7 @@ fn output_ticks_match_the_cpp_core() {
     let light = LinearLight::new();
     let mut strip: Option<Strip> = None;
     let mut spans = span_of_strips();
-    let mut ticks = 0;
+    let (mut ticks, mut off, mut bytes) = (0, 0_usize, 0_usize);
     for line in TICKS.lines().filter(|l| !l.starts_with('#')) {
         let v: Vec<&str> = line.split_ascii_whitespace().collect();
         if v[0] == "SEQ" {
@@ -129,7 +131,7 @@ fn output_ticks_match_the_cpp_core() {
             finish: params_finish,
             pixels: if white_min { Pixels::Rgbw } else { Pixels::Rgb },
         };
-        let mut scratch = vec![[0.0; 3]; mix::blur_scratch_len(strip.table.len(), strip.span)];
+        let mut scratch = vec![[0; 3]; mix::blur_scratch_len(strip.table.len(), strip.span)];
         let mut buffers = TargetBuffers {
             wanted: &mut strip.wanted,
             shown: &mut strip.shown,
@@ -144,7 +146,11 @@ fn output_ticks_match_the_cpp_core() {
         let mut out = vec![0; strip.table.len() * 4];
         let (length, kept) = output::tick(&params, &mut strip.state, &mut buffers, &mut out);
         assert_eq!(length, want.len(), "tick {ticks}: length");
-        assert_eq!(out[..length], want, "tick {ticks}");
+        for (i, (&got, &want)) in out[..length].iter().zip(&want).enumerate() {
+            assert!(got.abs_diff(want) <= 1, "tick {ticks}, byte {i}: {got}, want {want}");
+            off += usize::from(got != want);
+        }
+        bytes += length;
         assert_eq!(
             (strip.state.converged, kept),
             (converged, reused),
@@ -153,6 +159,8 @@ fn output_ticks_match_the_cpp_core() {
         ticks += 1;
     }
     assert_eq!(ticks, 480);
+    println!("{off} of {bytes} bytes differ by one");
+    assert!(off * 100 < bytes, "{off} of {bytes} bytes differ");
 }
 
 /// Each strip's TV part.

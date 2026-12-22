@@ -4,7 +4,7 @@ use std::net::Ipv4Addr;
 
 use fwb_core::delay::RttRing;
 use fwb_core::finish::FinishBuffers;
-use fwb_core::frame::Rgbf;
+use fwb_core::level::Colour;
 use fwb_core::mix::SmoothInfo;
 use fwb_core::output::{TargetBuffers, TargetState};
 use fwb_core::timing::Fade;
@@ -116,17 +116,17 @@ impl Delay {
 /// The finishing stage's memory, only while the stage is on.
 #[derive(Default)]
 struct Finishing {
-    held: Vec<Rgbf>,
-    residual: Vec<Rgbf>,
+    held: Vec<Colour>,
+    residual: Vec<[i8; 3]>,
     dark: Vec<bool>,
-    out: Vec<Rgbf>,
+    out: Vec<Colour>,
 }
 
 /// The colour work's memory: the wanted and shown colours, one per LED.
 #[derive(Default)]
 pub(super) struct Buffers {
-    wanted: Vec<Rgbf>,
-    shown: Vec<Rgbf>,
+    wanted: Vec<Colour>,
+    shown: Vec<Colour>,
     finishing: Finishing,
 }
 
@@ -137,8 +137,8 @@ impl Buffers {
             return false;
         }
         *self = Self {
-            wanted: vec![[0.0; 3]; count],
-            shown: vec![[0.0; 3]; count],
+            wanted: vec![[0; 3]; count],
+            shown: vec![[0; 3]; count],
             finishing: Finishing::default(),
         };
         true
@@ -154,16 +154,16 @@ impl Buffers {
             return false;
         }
         self.finishing = Finishing {
-            held: vec![[0.0; 3]; count],
-            residual: vec![[0.0; 3]; count],
+            held: vec![[0; 3]; count],
+            residual: vec![[0; 3]; count],
             dark: vec![false; count],
-            out: vec![[0.0; 3]; count],
+            out: vec![[0; 3]; count],
         };
         true
     }
 
     /// The first `count` LEDs, for one tick.
-    pub(super) fn tick<'a>(&'a mut self, count: usize, blur_scratch: &'a mut [Rgbf]) -> Option<TargetBuffers<'a>> {
+    pub(super) fn tick<'a>(&'a mut self, count: usize, blur_scratch: &'a mut [Colour]) -> Option<TargetBuffers<'a>> {
         let finishing = &mut self.finishing;
         let finish = finishing.held.len().ge(&count).then_some(()).and_then(|()| {
             Some(FinishBuffers {

@@ -4,6 +4,7 @@
 //! ```text
 //! cargo run -p fwb-e2e -- <board address> [--record] [--no-flash] [--only <suite>]...
 //! cargo run -p fwb-e2e -- <board address> restore
+//! cargo run -p fwb-e2e -- <board address> measure [--seconds <n>]
 //! cargo run -p fwb-e2e -- 127.0.0.1:8080 --no-lights --only config --only persist
 //! ```
 //!
@@ -18,6 +19,7 @@
 )]
 
 mod board;
+mod measure;
 mod report;
 mod sim;
 mod state;
@@ -136,6 +138,9 @@ fn reachable(context: &Context) -> Res<bool> {
 struct Args {
     board: String,
     restore: bool,
+    /// Measure speed and memory instead of testing, for `seconds`.
+    measure: bool,
+    seconds: u64,
     record: bool,
     flash: bool,
     lights: bool,
@@ -146,6 +151,8 @@ fn arguments() -> Res<Args> {
     let mut args = Args {
         board: String::new(),
         restore: false,
+        measure: false,
+        seconds: 90,
         record: false,
         flash: true,
         lights: true,
@@ -155,6 +162,8 @@ fn arguments() -> Res<Args> {
     while let Some(word) = words.next() {
         match word.as_str() {
             "restore" => args.restore = true,
+            "measure" => args.measure = true,
+            "--seconds" => args.seconds = words.next().ok_or("--seconds needs a number")?.parse()?,
             "--record" => args.record = true,
             "--no-flash" => args.flash = false,
             "--no-lights" => args.lights = false,
@@ -205,6 +214,12 @@ fn run() -> Res<bool> {
     if context.lights && !reachable(&context)? {
         state::restore(&context.board, &id)?;
         return Err("the board cannot reach this computer: allow fwb-e2e through the Windows firewall (or the router) and run again".into());
+    }
+    if args.measure {
+        let outcome = measure::run(&mut context, args.seconds);
+        state::finish(&mut context)?;
+        outcome?;
+        return Ok(context.report.passed());
     }
     for suite in suites::ALL {
         let wanted = args.only.is_empty() || args.only.iter().any(|n| n == suite.name);

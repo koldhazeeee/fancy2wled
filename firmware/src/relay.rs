@@ -1,4 +1,4 @@
-//! The threads that run on a joined network: the relay loop alone on the second core, its jobs, and Home Assistant.
+//! What runs on a joined network: the relay loop alone on the second core, its jobs, and Home Assistant.
 
 use std::ffi::CStr;
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
@@ -132,36 +132,53 @@ impl Board {
             lock(&self.relay).finish_job(done, self.now().ms);
         }
     }
+}
 
-    fn home_assistant(&self) {
-        let mut connection = HomeAssistant::new();
-        let mut load = stats::Load::default();
-        loop {
-            let device = self.device();
-            let (loop_busy, loop_max_ms) = *lock(&self.busy);
-            let stats = BoardStats {
-                cpu: load.sample(),
-                loop_busy,
-                loop_max_ms,
-                stack_mqtt: stats::mqtt_stack_free(),
+/// Home Assistant, stepped by the main loop: a task of its own would need another stack.
+pub(crate) struct Assistant {
+    connection: HomeAssistant,
+    load: stats::Load,
+    stepped: Instant,
+}
+
+impl Assistant {
+    pub(crate) fn new() -> Self {
+        Self {
+            connection: HomeAssistant::new(),
+            load: stats::Load::default(),
+            stepped: Instant::now(),
+        }
+    }
+
+    /// Call often; works every 20 ms.
+    pub(crate) fn step(&mut self, board: &Board) {
+        if self.stepped.elapsed() < Duration::from_millis(20) {
+            return;
+        }
+        self.stepped = Instant::now();
+        let device = board.device();
+        let (loop_busy, loop_max_ms) = *lock(&board.busy);
+        let stats = BoardStats {
+            cpu: self.load.sample(),
+            loop_busy,
+            loop_max_ms,
+            stack_mqtt: stats::mqtt_stack_free(),
+        };
+        let after = {
+            let mut app = lock(&board.app);
+            let mut around = Around {
+                app: &mut app,
+                relay: &board.relay,
+                device: &device,
+                stats,
+                now_ms: board.millis(),
             };
-            let after = {
-                let mut app = lock(&self.app);
-                let mut around = Around {
-                    app: &mut app,
-                    relay: &self.relay,
-                    device: &device,
-                    stats,
-                    now_ms: self.millis(),
-                };
-                connection.step(&mut around, &mqtt::BoardMqtt)
-            };
-            *lock(&self.broker) = (connection.connected(), connection.error().to_owned());
-            if after == After::Restart {
-                connection.stop(); // "offline" before the board goes
-                self.request_restart();
-            }
-            std::thread::sleep(Duration::from_millis(20));
+            self.connection.step(&mut around, &mqtt::BoardMqtt)
+        };
+        *lock(&board.broker) = (self.connection.connected(), self.connection.error().to_owned());
+        if after == After::Restart {
+            self.connection.stop(); // "offline" before the board goes
+            board.request_restart();
         }
     }
 }
@@ -178,9 +195,5 @@ pub(crate) fn start(board: &Arc<Board>) -> Res<()> {
     })?;
     let worker = Arc::clone(board);
     spawn(c"jobs", 7_168, 2, None, move || worker.job_loop())?;
-    let assistant = Arc::clone(board);
-    spawn(c"assistant", 11_264, 4, Some(Core::Core0), move || {
-        assistant.home_assistant();
-    })?;
     Ok(())
 }

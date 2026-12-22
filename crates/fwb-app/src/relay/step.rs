@@ -540,7 +540,7 @@ impl Relay {
             0
         };
         if self.blur_scratch.len() < scratch {
-            self.blur_scratch.resize(scratch, [0.0; 3]);
+            self.blur_scratch.resize(scratch, [0; 3]);
         }
         let pixels = if settings.white_min { Pixels::Rgbw } else { Pixels::Rgb };
         let params = TargetParams {

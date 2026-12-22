@@ -3,7 +3,14 @@ target = "xtensa-esp32s3-espidf"
 
 [target.xtensa-esp32s3-espidf]
 linker = "ldproxy"
-rustflags = ["--cfg", "espidf_time64", "--cfg", "espidf_picolibc"]
+# The last two let the compiler order instructions so a loaded value is not used in the very next one, which makes this
+# chip wait. It is off by default for Xtensa; the colour work is 5 to 15 % faster with it.
+rustflags = [
+    "--cfg", "espidf_time64",
+    "--cfg", "espidf_picolibc",
+    "-C", "llvm-args=-enable-misched",
+    "-C", "llvm-args=-post-RA-scheduler",
+]
 
 [unstable]
 build-std = ["std", "panic_abort"]

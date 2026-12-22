@@ -94,6 +94,7 @@ fraction.
 - The LED finder lets a stream that is starting or stopping on the WLED finish, and holds a new one back, while it
   reads what to hand back.
 - The setup page does not offer the camera calibration.
+- The per-LED colour work is in whole numbers, so a channel can differ from the C++ firmware's by one level.
 - No PlatformIO over-the-air upload (`espota`, `pio run -e atoms3-ota`): PlatformIO does not build the Rust firmware.
   Updates go through the setup page.
 

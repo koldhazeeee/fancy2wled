@@ -1,0 +1,107 @@
+{
+ "label": "rust",
+ "platform": "esp32-s3 @ 240 MHz",
+ "unit": "ns per operation",
+ "cases": {
+  "classify_frame_88": {
+   "min": 16503.3,
+   "med": 16503.7,
+   "iters": 2424
+  },
+  "classify_frame_91": {
+   "min": 16637.7,
+   "med": 16637.7,
+   "iters": 2404
+  },
+  "black_frame": {
+   "min": 788.2,
+   "med": 788.2,
+   "iters": 51008
+  },
+  "adjust_zones_default": {
+   "min": 6628.0,
+   "med": 6628.0,
+   "iters": 6040
+  },
+  "adjust_zones_gamma": {
+   "min": 219745.9,
+   "med": 219745.9,
+   "iters": 181
+  },
+  "apply_table_linear": {
+   "min": 83402.9,
+   "med": 83402.9,
+   "iters": 479
+  },
+  "apply_table_loop": {
+   "min": 63028.4,
+   "med": 63028.4,
+   "iters": 634
+  },
+  "apply_table_vivid": {
+   "min": 168303.8,
+   "med": 168303.8,
+   "iters": 237
+  },
+  "saturate_266": {
+   "min": 60470.5,
+   "med": 60470.5,
+   "iters": 661
+  },
+  "blur_266": {
+   "min": 103659.7,
+   "med": 103659.7,
+   "iters": 385
+  },
+  "dark_outside_266": {
+   "min": 7281.9,
+   "med": 7281.9,
+   "iters": 5495
+  },
+  "ease_266": {
+   "min": 62741.0,
+   "med": 62741.0,
+   "iters": 637
+  },
+  "finish_all_266": {
+   "min": 156359.4,
+   "med": 156359.4,
+   "iters": 256
+  },
+  "pack_rgb_266": {
+   "min": 30250.6,
+   "med": 30250.6,
+   "iters": 1321
+  },
+  "pack_rgbw_266": {
+   "min": 36917.8,
+   "med": 36917.8,
+   "iters": 1083
+  },
+  "tick_minimal_266": {
+   "min": 169489.4,
+   "med": 169489.4,
+   "iters": 235
+  },
+  "tick_rich_266": {
+   "min": 413364.6,
+   "med": 413364.6,
+   "iters": 96
+  },
+  "tick_everything_266": {
+   "min": 551305.6,
+   "med": 551305.6,
+   "iters": 72
+  },
+  "govee_json_50": {
+   "min": 40141.6,
+   "med": 40141.6,
+   "iters": 996
+  },
+  "ddp_header": {
+   "min": 250.5,
+   "med": 250.5,
+   "iters": 162398
+  }
+ }
+}

@@ -14,6 +14,16 @@ name = "fwb-firmware"
 path = "src/main.rs"
 harness = false
 
+# The hot paths timed on the board; built only when asked for.
+[[bin]]
+name = "fwb-bench"
+path = "src/bench.rs"
+harness = false
+required-features = ["bench"]
+
+[features]
+bench = []
+
 [dependencies]
 fwb-app = { path = "../crates/fwb-app" }
 fwb-core = { path = "../crates/fwb-core" }

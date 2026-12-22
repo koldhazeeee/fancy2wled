@@ -1,7 +1,7 @@
 //! Mixing LEDs from zones: plain and vivid tables, blends, blur and single-colour lights.
 
 use fwb_core::layout::{self, Edge, Entry};
-use fwb_core::{mix, single};
+use fwb_core::{level, mix, single};
 
 use crate::{floats, hex, hex_picture, number, picture, vectors, vectors_with_geometry};
 
@@ -23,14 +23,14 @@ fn apply(kind: &'static str, vivid: bool) -> usize {
             "ease lengths"
         );
         let zones = picture(&floats(v[7]));
-        let mut out = vec![[0.0; 3]; table.len()];
-        mix::apply_table(&table, &zones, &mut out, &smooth, vivid);
+        let mut out = vec![[0; 3]; table.len()];
+        mix::apply_table(&table, &mix::levels(&zones), &mut out, &smooth, vivid);
         let bar = v.iter().position(|&f| f == "|").expect("a bar before the samples");
         let samples = &v[bar + 1..];
         assert!(samples.len() > 5, "too few samples");
         for sample in samples {
             let (index, colour) = sample.split_once(':').expect("index:r,g,b");
-            let got = out[number::<usize>(index)];
+            let got = out[number::<usize>(index)].map(level::decimal);
             assert!(
                 close(got, &floats(colour), 0.7),
                 "{kind} {:?} LED {index}: {got:?}, want {colour}",
@@ -73,14 +73,17 @@ fn blurred_strips() {
     for v in vectors("BLUR") {
         let (n, first, last, blur): (usize, i32, i32, i32) = (number(v[0]), number(v[1]), number(v[2]), number(v[3]));
         let bytes = hex(v[4]);
-        let mut leds: Vec<[f32; 3]> = (0..n).map(|i| [0, 1, 2].map(|c| f32::from(bytes[i * 3 + c]))).collect();
+        let mut leds: Vec<level::Colour> = (0..n)
+            .map(|i| [0, 1, 2].map(|c| level::level(f32::from(bytes[i * 3 + c]))))
+            .collect();
         let span = (first >= 0).then_some((first, last));
-        let mut scratch = vec![[0.0; 3]; mix::blur_scratch_len(n, span)];
+        let mut scratch = vec![[0; 3]; mix::blur_scratch_len(n, span)];
         mix::blur(&mut leds, span, blur, &mut scratch);
         for (i, want) in v[5..].iter().enumerate() {
-            let got = leds[i / 3][i % 3];
+            let got = level::decimal(leds[i / 3][i % 3]);
+            // a few 128ths of a level from rounding in each of the three passes
             assert!(
-                (got - number::<f32>(want)).abs() < 0.02,
+                (got - number::<f32>(want)).abs() < 0.05,
                 "blur n {n} part {first}..{last} {blur}: {i} is {got}"
             );
         }

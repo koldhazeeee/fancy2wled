@@ -164,6 +164,49 @@ every tick plus one for every box frame, which is what both firmwares do; announ
 Not tried by hand yet: the setup access point, the light's colours, the button, an upload through the setup page with
 the update password, and a factory reset.
 
+## Stage 9 results
+
+Measured on the board, two ways: `fwb-e2e <board> measure` streams three stand-in lights (210 and 266 LEDs, and a Govee
+light of 42 segments) and collects the relay's own statistics, free memory and page times; `firmware/src/bench.rs` times
+the per-LED functions with the C++ benchmark's input (results in `bench/results/board-rust.json`).
+
+| what | C++ 0.5.4 | Rust, stage 8 | Rust now | target | |
+|---|---:|---:|---:|---:|---|
+| colour work, one tick of 266 LEDs, plain | 164 us | 425 us | 170 us | 82 us | **not met** (level with C++) |
+| vivid, saturation, blur, dark outside | 466 us | 863 us | 413 us | | |
+| the same plus the finishing stage | 676 us | 1186 us | 551 us | 338 us | **not met** (18 % faster than C++) |
+| box frame read -> first packet to a WLED | not measured so | not measured | 2.1 ms | under 1 ms | **not met** |
+| box frame read -> whole frame sent | about 3 ms | 4.1 ms | 2.5 ms | | |
+| building and sending one output frame | | 3.2 ms | 1.6 ms | | |
+| free memory while streaming | about 170 KB | 148 KB | 171 KB | not lower | met |
+| lowest free memory during the whole end-to-end test | not measured | 59 KB | about 90 KB | | |
+| setup page while streaming (median) | not measured | 161 ms | 165 ms | half | unchanged |
+
+The page's time is mostly the network's. There is no C++ figure measured the same way for it or for the first packet
+(measured with temporary logging before the last colour changes). The colour improvements after that barely show in the
+frame time: sending and the rest of the relay's work are now most of it.
+
+What made the difference:
+
+- **A 32 KB instruction cache** instead of 16 KB: most code runs from flash. The largest single gain (delay 3.7 -> 2.5 ms,
+  handing a frame to the network 1.45 -> 0.7 ms).
+- **The per-LED work in whole numbers** (1/128 of a colour level). The chip cannot divide decimals, so every division was a
+  software routine. A value close to where two levels meet may now round the other way from C++: at most one level, in under
+  1 % of the bytes of the recorded output ticks.
+- **Loops rewritten after reading their machine code:** a finishing loop for each combination of settings, easing and
+  packing in one pass, the blur's ends handled apart, and a shortcut when the colours jump straight to the new ones (as
+  with Predict between packets).
+- **Instruction scheduling switched on** in the compiler (`firmware/.cargo/config.toml`): off by default for this chip, a
+  value was often used in the instruction right after loading it, which makes the chip wait. 5 to 15 % on colour work.
+- **Memory:** Wi-Fi code left in flash, eight Wi-Fi receive buffers (as C++ had), Home Assistant run by the main task
+  instead of its own, and LED buffers half the size.
+
+Why the other targets are missed: Rust's compiler for this chip cannot use its free-running loops (forcing them fails to
+compile) and has no fused multiply-add for decimals. Twice as fast as C++ would take the chip's vector instructions,
+which means hand-written assembly and `unsafe`.
+
+The soak: `python tools/soak_log.py <board> --hours 24`, then `--report captures/soak.csv`.
+
 ## Found while testing the C++ firmware
 
 - A normal save made while the setup page's live preview is on (*Pause*, *Save and connect* for MQTT) saves the preview
@@ -198,7 +241,7 @@ too, where its `atoms3-phonecal` build still serves `/calibrate`).
 | 6 | Relay: WLED and Govee outputs, TV off, fades, test pattern, markers, finder | the relay tests pass on the PC | done |
 | 7 | Web API, setup page without phone calibration, MQTT and Home Assistant | the whole end-to-end test passes on the PC | done |
 | 8 | Firmware: setup access point, mDNS, LED, button, updates | the whole end-to-end test passes on the board | done |
-| 9 | Speed pass and a day-long soak | the targets below, measured | |
+| 9 | Speed pass and a day-long soak | the targets below, measured | measured, soak running |
 | 10 | Release: CI builds the image, docs updated, C++ removed | | |
 
 Stage 3 is early on purpose: booting a new ESP-IDF application on the old bootloader is the biggest risk.

@@ -17,8 +17,8 @@ use std::collections::VecDeque;
 use std::net::Ipv4Addr;
 use std::time::Duration;
 
-use fwb_core::frame::Rgbf;
 use fwb_core::layout::Entry;
+use fwb_core::level::Colour;
 use fwb_core::mix::LinearLight;
 use fwb_core::timing::FlashLimit;
 
@@ -89,7 +89,7 @@ pub struct Relay {
     flash_us: u32,
     smoother_us: u32,
     linear: Box<LinearLight>,
-    blur_scratch: Vec<Rgbf>,
+    blur_scratch: Vec<Colour>,
     payload: Vec<u8>,
     /// Performance statistics, only while switched on.
     perf: Option<perf::Perf>,

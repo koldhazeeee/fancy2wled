@@ -2,7 +2,7 @@
 //! hysteresis), a deadband that holds small changes back, and dithering that carries the rounding error while colours
 //! move. Independent implementation: `tools/reference/finish.py`.
 
-use crate::frame::Rgbf;
+use crate::level::{self, Colour, Level};
 use crate::num;
 
 /// The three settings; all off by default.
@@ -27,22 +27,30 @@ impl FinishParams {
 /// What the stage remembers per LED, all as long as the strip.
 pub struct FinishBuffers<'a> {
     /// The colour shown last.
-    pub held: &'a mut [Rgbf],
-    /// The carried rounding error.
-    pub residual: &'a mut [Rgbf],
+    pub held: &'a mut [Colour],
+    /// The carried rounding error, in the colour format's fractions of a level (half a level at most).
+    pub residual: &'a mut [[i8; 3]],
     /// Whether the LED is cut off.
     pub dark: &'a mut [bool],
-    /// The result: whole levels as floats.
-    pub out: &'a mut [Rgbf],
+    /// The result: whole levels.
+    pub out: &'a mut [Colour],
 }
 
-/// Finishes `current` into `buffers.out`. `moving`: the colours are still changing; `fresh`: the remembered state is not
-/// valid (first frame, or the settings changed).
-pub fn finish(current: &[Rgbf], buffers: &mut FinishBuffers<'_>, params: FinishParams, moving: bool, fresh: bool) {
-    let cut = num::int(params.black_cut);
-    let use_cut = params.black_cut > 0;
-    let use_band = params.deadband > 0.0;
-    let dither = params.dither && moving;
+/// The settings in the colour format.
+#[derive(Clone, Copy)]
+struct Limits {
+    cut: Level,
+    band: Level,
+    fresh: bool,
+}
+
+/// The stage with each part switched on or off when the program is built: one loop for every combination, so no LED
+/// asks which parts are on.
+fn run<const CUT: bool, const BAND: bool, const DITHER: bool>(
+    current: &[Colour],
+    buffers: &mut FinishBuffers<'_>,
+    limits: Limits,
+) {
     let zipped = current
         .iter()
         .zip(buffers.held.iter_mut())
@@ -50,43 +58,71 @@ pub fn finish(current: &[Rgbf], buffers: &mut FinishBuffers<'_>, params: FinishP
         .zip(buffers.dark.iter_mut())
         .zip(buffers.out.iter_mut());
     for ((((colour, held), residual), dark), out) in zipped {
-        let colour = colour.map(num::clamp_colour);
-        let was_dark = *dark;
-        *dark = if use_cut {
+        let colour = colour.map(|c| c.min(level::FULL));
+        let was_dark = CUT && *dark;
+        if CUT {
             let brightest = colour[0].max(colour[1]).max(colour[2]);
-            if fresh {
-                brightest < cut
-            } else if was_dark {
-                brightest < cut + 1.0
+            // coming back from dark takes one level more than going dark did
+            let threshold = if !limits.fresh && was_dark {
+                limits.cut.saturating_add(level::STEP)
             } else {
-                brightest < cut
+                limits.cut
+            };
+            if brightest < threshold {
+                *dark = true;
+                (*held, *residual, *out) = ([0; 3], [0; 3], [0; 3]);
+                continue;
             }
-        } else {
-            false
-        };
-        if *dark {
-            (*held, *residual, *out) = ([0.0; 3], [0.0; 3], [0.0; 3]);
-            continue;
         }
-        let restart = fresh || was_dark; // coming back from dark: take the colour as it is
+        *dark = false;
+        // coming back from dark: take the colour as it is
+        let restart = limits.fresh || was_dark;
+        if restart {
+            *residual = [0; 3];
+        }
         for (((&x, held), error), out) in colour.iter().zip(held).zip(residual).zip(out) {
-            if restart {
-                *held = x;
-                *error = 0.0;
-            } else if !(use_band && x >= 1.0 && *held >= 1.0 && (x - *held).abs() <= params.deadband) {
-                *held = x;
-            }
-            let value = if dither {
-                let total = *held + *error;
-                // never negative here (the colour is >= 0 and the error >= -0.5), so truncating rounds half up
-                let rounded = libm::truncf(total + 0.5);
-                *error = total - rounded;
+            let keep = BAND && !restart && x >= level::STEP && *held >= level::STEP && x.abs_diff(*held) <= limits.band;
+            let value = if keep { *held } else { x };
+            *held = value;
+            let whole = if DITHER {
+                let total = i32::from(value) + i32::from(*error);
+                // round half up; never below zero, the error being at least minus half a level
+                let rounded = (total + i32::from(level::HALF)) >> level::SHIFT;
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "what rounding leaves is within half a level, and the level is not negative"
+                )]
+                let (left, rounded) = ((total - (rounded << level::SHIFT)) as i8, rounded as Level);
+                *error = left;
                 rounded
             } else {
-                *error = 0.0;
-                libm::truncf(*held + 0.5)
+                *error = 0;
+                (value + level::HALF) >> level::SHIFT
             };
-            *out = num::clamp_colour(value);
+            *out = whole.min(255) << level::SHIFT;
         }
+    }
+}
+
+/// Finishes `current` into `buffers.out`. `moving`: the colours are still changing; `fresh`: the remembered state is not
+/// valid (first frame, or the settings changed).
+pub fn finish(current: &[Colour], buffers: &mut FinishBuffers<'_>, params: FinishParams, moving: bool, fresh: bool) {
+    let limits = Limits {
+        cut: level::level(num::int(params.black_cut)),
+        band: level::level(params.deadband),
+        fresh,
+    };
+    let cut = params.black_cut > 0;
+    let band = params.deadband > 0.0;
+    match (cut, band, params.dither && moving) {
+        (false, false, false) => run::<false, false, false>(current, buffers, limits),
+        (false, false, true) => run::<false, false, true>(current, buffers, limits),
+        (false, true, false) => run::<false, true, false>(current, buffers, limits),
+        (false, true, true) => run::<false, true, true>(current, buffers, limits),
+        (true, false, false) => run::<true, false, false>(current, buffers, limits),
+        (true, false, true) => run::<true, false, true>(current, buffers, limits),
+        (true, true, false) => run::<true, true, false>(current, buffers, limits),
+        (true, true, true) => run::<true, true, true>(current, buffers, limits),
     }
 }

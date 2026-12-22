@@ -237,13 +237,17 @@ impl Front {
     }
 }
 
-/// The main loop: button, light, Wi-Fi, confirmation and restarts.
+/// The main loop: button, light, Home Assistant, Wi-Fi, confirmation and restarts.
 fn supervise(board: &Board, radio: &Radio, front: &mut Front, mut wire: Udp) -> Res<()> {
     let (mut checked, mut lost, mut tried) = (Instant::now(), None::<Instant>, Instant::now());
     let serving = Instant::now();
     let saved = lock(&board.app).saved().ssid.clone();
+    let mut assistant = (!board.access_point).then(relay::Assistant::new);
     loop {
         front.step(board, &mut wire);
+        if let Some(assistant) = &mut assistant {
+            assistant.step(board);
+        }
         if checked.elapsed() >= Duration::from_secs(1) {
             checked = Instant::now();
             if let Some(link) = radio.link_if_free() {

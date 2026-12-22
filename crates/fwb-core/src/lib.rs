@@ -20,6 +20,7 @@ pub mod ident;
 pub mod image;
 pub mod keys;
 pub mod layout;
+pub mod level;
 pub mod look;
 pub mod mix;
 pub mod motion;

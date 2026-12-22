@@ -2,8 +2,8 @@
 
 use fwb_core::ddp::Pixels;
 use fwb_core::finish::{self, FinishBuffers, FinishParams};
-use fwb_core::frame::Rgbf;
 use fwb_core::layout::{self, Edge, Entry, Geometry};
+use fwb_core::level::{self, Colour};
 use fwb_core::look;
 use fwb_core::mix::{self, LinearLight};
 use fwb_core::output::{self, TargetBuffers, TargetParams, TargetState};
@@ -11,9 +11,20 @@ use fwb_core::speed::SpeedDetect;
 
 use crate::{floats, hex, number, picture, vectors};
 
+/// A decimal input in the colour format, cut rather than rounded: a value just under a threshold stays under it, and
+/// rounding to whole levels gives what it gives from the decimal.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "test inputs are colour levels"
+)]
+fn cut_down(value: f32) -> u16 {
+    (value * f32::from(level::STEP)) as u16
+}
+
 #[test]
 fn finishing_stage() {
-    let mut count = 0;
+    let (mut count, mut off, mut seen) = (0, 0_u32, 0_u32);
     for v in vectors("FINISH") {
         let (leds, frames): (usize, usize) = (number(v[0]), number(v[1]));
         let params = FinishParams {
@@ -27,11 +38,12 @@ fn finishing_stage() {
             at += 1;
             v[at - 1]
         };
-        let (mut held, mut residual, mut out) = (vec![[0.0; 3]; leds], vec![[0.0; 3]; leds], vec![[0.0; 3]; leds]);
+        let (mut held, mut residual, mut out) = (vec![[0; 3]; leds], vec![[0; 3]; leds], vec![[0; 3]; leds]);
         let mut dark = vec![false; leds];
+        let mut drift = vec![0.0_f32; leds * 3];
         for frame in 0..frames {
             let (fresh, moving): (u8, u8) = (number(next()), number(next()));
-            let current: Vec<Rgbf> = (0..leds).map(|_| [0, 1, 2].map(|_| number(next()))).collect();
+            let current: Vec<Colour> = (0..leds).map(|_| [0, 1, 2].map(|_| cut_down(number(next())))).collect();
             assert_eq!(next(), "|");
             let mut buffers = FinishBuffers {
                 held: &mut held,
@@ -41,16 +53,45 @@ fn finishing_stage() {
             };
             finish::finish(&current, &mut buffers, params, moving != 0, fresh != 0);
             let want: Vec<f32> = (0..leds * 3).map(|_| number(next())).collect();
-            assert_eq!(out.as_flattened(), want, "{name}: frame {frame}");
+            // A change within 1/128 of the hold steady width may be held where the decimals let it through, and by
+            // that much the two can part. Dithering carries the rounding error from frame to frame, so there the
+            // level comes a frame earlier or later: what has to agree is the running total, which is what is seen
+            // (unless a value is being held too: then the two may hold different ones for a while).
+            let allowed = params.deadband + 1.0;
+            for ((got, want), total) in out
+                .as_flattened()
+                .iter()
+                .map(|&v| level::decimal(v))
+                .zip(&want)
+                .zip(&mut drift)
+            {
+                assert!(
+                    (got - want).abs() <= allowed,
+                    "{name}: frame {frame}: {got}, want {want}"
+                );
+                if params.dither {
+                    *total += got - want;
+                    let held = params.deadband > 0.0;
+                    assert!(
+                        held || total.abs() <= 2.0,
+                        "{name}: frame {frame}: {total} levels adrift"
+                    );
+                } else {
+                    off += u32::from((got - want).abs() > 0.0);
+                    seen += 1;
+                }
+            }
         }
         count += 1;
     }
     assert!(count >= 30, "only {count} FINISH vectors");
+    println!("{off} of {seen} finished values differ by one");
+    assert!(off * 100 < seen, "{off} of {seen} values differ");
 }
 
 /// One tick of a straight top run of `table`, from nothing.
-fn first_tick(params: &TargetParams<'_>, leds: usize) -> Vec<Rgbf> {
-    let (mut wanted, mut shown) = (vec![[0.0; 3]; leds], vec![[0.0; 3]; leds]);
+fn first_tick(params: &TargetParams<'_>, leds: usize) -> Vec<Colour> {
+    let (mut wanted, mut shown) = (vec![[0; 3]; leds], vec![[0; 3]; leds]);
     let mut out = vec![0; leds * 3];
     let mut buffers = TargetBuffers {
         wanted: &mut wanted,
@@ -101,7 +142,12 @@ fn mixing_in_linear_light() {
             pixels: Pixels::Rgb,
         };
         let wanted = first_tick(&params, leds);
-        for (got, want) in wanted.as_flattened().iter().zip(&v[bar + 1..]) {
+        for (got, want) in wanted
+            .as_flattened()
+            .iter()
+            .map(|&v| level::decimal(v))
+            .zip(&v[bar + 1..])
+        {
             assert!(
                 (got - number::<f32>(want)).abs() <= 1.0,
                 "linear light {leds} LEDs: {got}, want {want}"

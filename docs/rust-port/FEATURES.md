@@ -15,6 +15,7 @@ lights stop following the TV, Home Assistant loses the board for part of it, and
 cargo run -p fwb-e2e -- <board address>              # everything
 cargo run -p fwb-e2e -- <board address> --no-flash   # only what writes nothing to the board's flash
 cargo run -p fwb-e2e -- <board address> restore      # put the settings back after an interrupted run
+cargo run -p fwb-e2e -- <board address> measure      # speed and memory while streaming, instead of the test
 cargo run -p fwb-host                                # the Rust relay and web API on this PC, then:
 cargo run -p fwb-e2e -- 127.0.0.1:8080               # everything
 ```
