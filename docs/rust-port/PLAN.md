@@ -111,8 +111,8 @@ and "streams the picture" waits for the new colour (both relays first send the p
 - A normal save made while the setup page's live preview is on (*Pause*, *Save and connect* for MQTT) saves the preview
   too. Home Assistant and the button do not. Decided: the Rust firmware saves only what was asked (stage 5).
 - After many restarts while streaming, the board's remembered state of a Govee light was the stream's own (on, full)
-  instead of what the light was before, so it stayed on when streaming stopped. The record was written only after the
-  light had been switched on, so a restart in that second lost it. Stage 6 writes it before the light is touched.
+  instead of what the light was before, so it stayed on when streaming stopped. Likely cause: the record was written only
+  after the light had been switched on, so a restart in that second lost it (not reproduced on a board). Stage 6 writes it before the light is touched.
 - Markers (or the finder on a Govee light) on a target that is switched off ask for it to be prepared and handed back
   on every pass of the relay loop. Fixed in stage 6: it is prepared once.
 - *Find LEDs* pressed just as a stream starts can take the state of the stream before as what to hand back. Stage 6
