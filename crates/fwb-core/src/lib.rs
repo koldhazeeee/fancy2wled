@@ -1,0 +1,8 @@
+//! Portable core of `Fancy2WLED`: Sync Box datagrams in, pixel data out.
+//!
+//! No I/O, no allocation and no `unsafe`, so it builds for the ESP32-S3 and for a PC. It is checked against the same
+//! golden vectors (`test/golden.txt`) as the C++ firmware it replaces.
+#![no_std]
+
+pub mod ddp;
+pub mod frame;

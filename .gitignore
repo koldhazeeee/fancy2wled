@@ -5,6 +5,9 @@ __pycache__/
 *.pyc
 *.exe
 node_modules/
+# Rust build output
+target/
+.embuild/
 # local captures and private notes never belong in the repo
 captures/
 *.pcapng

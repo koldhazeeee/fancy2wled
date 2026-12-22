@@ -1,0 +1,5 @@
+# The host toolchain (core, tests, tools). The firmware in firmware/ uses Espressif's Xtensa toolchain instead.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

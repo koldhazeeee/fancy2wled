@@ -7,15 +7,15 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const DIRS = ['web', 'src', 'include', 'tools', 'test', 'docs', '.github'];
-const FILES = ['README.md', 'LICENSE', 'platformio.ini', '.gitignore'];
-const EXT = new Set(['.html', '.js', '.css', '.cpp', '.h', '.py', '.md', '.ini', '.yml', '']);
+const DIRS = ['web', 'src', 'include', 'tools', 'test', 'docs', '.github', 'crates', 'firmware'];
+const FILES = ['README.md', 'LICENSE', 'platformio.ini', '.gitignore', 'Cargo.toml', 'clippy.toml', 'rustfmt.toml', 'rust-toolchain.toml'];
+const EXT = new Set(['.html', '.js', '.css', '.cpp', '.h', '.py', '.md', '.ini', '.yml', '.rs', '.toml', '']);
 let problems = 0, checked = 0;
 
 function walk(dir, out) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
-    if (e.isDirectory()) { if (e.name !== 'node_modules' && e.name !== '.pio' && e.name !== '__pycache__') walk(p, out); }
+    if (e.isDirectory()) { if (e.name !== 'node_modules' && e.name !== '.pio' && e.name !== '__pycache__' && e.name !== 'target' && e.name !== '.embuild') walk(p, out); }
     else if (EXT.has(path.extname(e.name)) && e.name !== 'golden.txt') out.push(p);
   }
 }
