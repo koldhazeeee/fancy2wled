@@ -42,6 +42,19 @@ pub(super) struct Owed {
     pub(super) at_ms: u32,
 }
 
+/// A Govee light that was to be switched on for a stream and has not yet said it is: it is looked at a few times just
+/// after the start. Not later, so that switching it off by hand is left alone.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Confirm {
+    /// The brightness to ask for again with it.
+    pub(super) brightness: i32,
+    pub(super) tries: u8,
+    /// Since when the next look is waited for.
+    pub(super) at_ms: u32,
+    /// A look is queued or running.
+    pub(super) asked: bool,
+}
+
 /// The LED finder lighting a target.
 #[derive(Clone, Debug, Default)]
 #[expect(clippy::struct_excessive_bools, reason = "independent facts about a session")]
@@ -232,6 +245,7 @@ pub(super) struct Target {
     /// Switched off because the TV went off: the next stream switches it on again.
     pub(super) off_by_tv: bool,
     pub(super) owed: Option<Owed>,
+    pub(super) confirm: Option<Confirm>,
     pub(super) wled_ok: bool,
     pub(super) wled_leds: i32,
     pub(super) wled_name: String,
@@ -275,6 +289,7 @@ impl Default for Target {
             before: None,
             off_by_tv: false,
             owed: None,
+            confirm: None,
             wled_ok: false,
             wled_leds: 0,
             wled_name: String::new(),

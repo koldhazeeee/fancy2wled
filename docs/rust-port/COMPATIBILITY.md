@@ -90,6 +90,8 @@ fraction.
   `The calibrated layout is for N LEDs. Change the count back.`
 - A Govee light's state from before the stream is recorded before the light is switched on, not after, so a restart at
   any moment keeps it.
+- A Govee light that is switched on for a stream is asked, a few times just after the start, whether it is on, and sent
+  the request again while it says it is not. The C++ firmware sent it once and left the light dark if that was lost.
 - Markers on a switched-off target prepare it once, not on every pass of the relay loop.
 - The LED finder lets a stream that is starting or stopping on the WLED finish, and holds a new one back, while it
   reads what to hand back.

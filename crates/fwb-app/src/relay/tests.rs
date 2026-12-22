@@ -406,3 +406,128 @@ fn a_light_left_streaming_by_a_restart_is_handed_back() {
     assert!(log.contains(&"colorwc".to_owned()), "{log:?}");
     assert_eq!(log.last().map(String::as_str), Some("clear"), "{log:?}");
 }
+
+/// A Govee light that does not hear the first `deaf` messages to switch it on. It keeps every command it is sent.
+#[derive(Default)]
+struct HardOfHearing {
+    deaf: usize,
+    log: Mutex<Vec<String>>,
+    on: std::sync::atomic::AtomicBool,
+}
+
+impl HardOfHearing {
+    fn turns(&self) -> usize {
+        self.log.lock().unwrap().iter().filter(|c| *c == "turn").count()
+    }
+    fn lit(&self) -> bool {
+        self.on.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    fn switch_off(&self) {
+        self.on.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+struct Says<'a>(&'a HardOfHearing);
+
+impl Listener for Says<'_> {
+    fn send(&mut self, _: SocketAddrV4, _: &[u8]) -> bool {
+        true
+    }
+    fn receive(&mut self, buffer: &mut [u8], _: Duration) -> Option<(usize, Ipv4Addr)> {
+        let reply =
+            json!({ "msg": { "cmd": "devStatus", "data": { "onOff": u8::from(self.0.lit()), "brightness": 30 } } })
+                .to_string();
+        buffer[..reply.len()].copy_from_slice(reply.as_bytes());
+        Some((reply.len(), Ipv4Addr::new(192, 0, 2, 20)))
+    }
+}
+
+impl Network for HardOfHearing {
+    fn http_get(&self, _: &str, _: &str, _: Duration) -> Option<Vec<u8>> {
+        None
+    }
+    fn http_post_json(&self, _: &str, _: &str, _: &str, _: Duration) -> bool {
+        false
+    }
+    fn resolve(&self, _: &str) -> Option<Ipv4Addr> {
+        None
+    }
+    fn connect_time(&self, _: &str, _: u16, _: Duration) -> Option<f32> {
+        None
+    }
+    fn send(&self, _: SocketAddrV4, data: &[u8]) -> bool {
+        let message: Value = serde_json::from_slice(data).unwrap();
+        let command = message["msg"]["cmd"].as_str().unwrap().to_owned();
+        let turn_on = command == "turn" && message["msg"]["data"]["value"] == 1;
+        self.log.lock().unwrap().push(command);
+        if turn_on && self.turns() > self.deaf {
+            self.on.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        true
+    }
+    fn listen(&self, _: u16) -> Option<Box<dyn Listener + '_>> {
+        Some(Box::new(Says(self)))
+    }
+    fn sleep(&self, _: Duration) {}
+    fn now(&self) -> Duration {
+        Duration::ZERO
+    }
+    fn discover_wleds(&self) -> Vec<(String, Ipv4Addr)> {
+        Vec::new()
+    }
+    fn wifi_networks(&self) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// Frames arriving from `from` to `to` milliseconds, with the jobs run as they are asked for.
+fn stream_to(relay: &mut Relay, light: &HardOfHearing, from: u32, to: u32) {
+    for ms in (from..to).step_by(100) {
+        relay.datagram(&frame([200; 3]), Ipv4Addr::new(192, 0, 2, 9), at(ms));
+        relay.step(at(ms), &mut Sent::default());
+        while let Some(job) = relay.take_job(ms) {
+            let done = job.run(light, &NoRecords);
+            relay.finish_job(done, ms);
+        }
+    }
+}
+
+fn govee_relay(turn_on: bool) -> Relay {
+    relay(
+        &json!({ "kind": "govee", "wled": { "host": "192.0.2.20", "count": 5, "brightness": 60, "turnOn": turn_on } }),
+    )
+}
+
+#[test]
+fn a_govee_light_that_missed_the_switch_on_is_asked_again() {
+    // both copies of the first message are lost
+    let light = HardOfHearing {
+        deaf: 2,
+        ..HardOfHearing::default()
+    };
+    let mut relay = govee_relay(true);
+    stream_to(&mut relay, &light, 100, 30_000);
+    assert!(light.lit());
+    assert_eq!(light.turns(), 4, "asked once more, then left alone");
+    // switched off by hand during the stream: that is the user's wish
+    light.switch_off();
+    stream_to(&mut relay, &light, 30_000, 120_000);
+    assert_eq!((light.lit(), light.turns()), (false, 4));
+}
+
+#[test]
+fn a_govee_light_that_never_answers_to_it_is_given_up_on() {
+    let light = HardOfHearing {
+        deaf: usize::MAX,
+        ..HardOfHearing::default()
+    };
+    stream_to(&mut govee_relay(true), &light, 100, 300_000);
+    assert_eq!(light.turns(), 2 + 2 * usize::from(super::jobs::CONFIRM_TRIES));
+}
+
+#[test]
+fn a_govee_light_that_is_not_to_be_switched_on_is_not() {
+    let light = HardOfHearing::default();
+    stream_to(&mut govee_relay(false), &light, 100, 60_000);
+    assert_eq!((light.lit(), light.turns()), (false, 0));
+}

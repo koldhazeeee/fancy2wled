@@ -6,7 +6,7 @@ use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use super::Relay;
-use super::target::{Owed, Snapshot};
+use super::target::{Confirm, Owed, Snapshot};
 use crate::govee;
 use crate::net::{GoveeSessions, GoveeState, Network};
 use crate::settings::TargetKind;
@@ -16,6 +16,8 @@ use crate::wled::{self, WledInfo};
 const QUEUE: usize = 12;
 /// A looked-up address is used for this long before it is looked up again.
 pub(super) const RESOLVE_EVERY_MS: u32 = 60_000;
+/// How often a Govee light is looked at, at most, to see that it came on.
+pub(super) const CONFIRM_TRIES: u8 = 6;
 
 /// What a WLED is handed back with.
 #[derive(Clone, Copy, Debug)]
@@ -54,6 +56,10 @@ pub(super) enum Kind {
     RestoreGovee {
         restore: bool,
         force_off: bool,
+    },
+    /// See that a light switched on for a stream is on.
+    ConfirmGovee {
+        brightness: i32,
     },
     ProbeWled {
         read_rate: bool,
@@ -108,6 +114,11 @@ enum Outcome {
         segments: i32,
         keep: bool,
         before: Option<GoveeState>,
+        /// Look later that it came on, asking for this brightness again if not.
+        confirm: Option<i32>,
+    },
+    Confirmed {
+        on: bool,
     },
     Probed {
         round_trip: Option<f32>,
@@ -256,8 +267,12 @@ impl Job {
                     segments,
                     keep,
                     before: literal.and_then(|ip| govee::prepare(net, ip, turn_on, brightness, remember)),
+                    confirm: (turn_on && literal.is_some()).then_some(brightness),
                 }
             }
+            Kind::ConfirmGovee { brightness } => Outcome::Confirmed {
+                on: literal.is_some_and(|ip| govee::confirm_on(net, ip, brightness)),
+            },
             Kind::RestoreGovee { restore, force_off } => Outcome::Restored {
                 restore,
                 force_off,
@@ -382,7 +397,12 @@ impl Relay {
                 segments,
                 keep,
                 before,
-            } => self.govee_prepared(target, &host, literal, segments, keep, before),
+                confirm,
+            } => {
+                self.govee_prepared(target, &host, literal, segments, keep, before);
+                self.look_at_later(target, &host, confirm, now_ms);
+            }
+            Outcome::Confirmed { on } => self.confirmed(target, &host, on, now_ms),
             Outcome::Probed { round_trip, rate } => {
                 let Some(t) = self.targets.get_mut(target) else {
                     return;
@@ -491,6 +511,29 @@ impl Relay {
             on: state.on,
             brightness: state.brightness,
             colour: state.colour,
+        });
+    }
+
+    /// A light that was to be switched on is looked at shortly, unless its stream has ended meanwhile.
+    fn look_at_later(&mut self, target: usize, host: &str, confirm: Option<i32>, now_ms: u32) {
+        if let Some(t) = self.targets.get_mut(target).filter(|t| t.prepared && t.host == host) {
+            t.confirm = confirm.map(|brightness| Confirm {
+                brightness,
+                tries: CONFIRM_TRIES,
+                at_ms: now_ms,
+                asked: false,
+            });
+        }
+    }
+
+    fn confirmed(&mut self, target: usize, host: &str, on: bool, now_ms: u32) {
+        let Some(t) = self.targets.get_mut(target).filter(|t| t.host == host) else {
+            return;
+        };
+        t.confirm = t.confirm.filter(|c| !on && c.tries > 0).map(|c| Confirm {
+            at_ms: now_ms,
+            asked: false,
+            ..c
         });
     }
 

@@ -177,6 +177,24 @@ pub(crate) fn prepare(
     before
 }
 
+/// Looks whether the light that was to be switched on says it is, and if it does not, asks for everything again:
+/// nothing [`prepare`] sends is answered, so a lost message would leave the light dark for the whole stream. True when
+/// the light says it is on.
+pub(crate) fn confirm_on(net: &dyn Network, ip: Ipv4Addr, brightness: i32) -> bool {
+    if status(net, ip).is_some_and(|s| s.on) {
+        return true;
+    }
+    let settle = Duration::from_millis(300);
+    turn(net, ip, true);
+    net.sleep(settle);
+    if (1..=100).contains(&brightness) {
+        set_brightness(net, ip, brightness);
+        net.sleep(settle);
+    }
+    stream(net, ip, true);
+    false
+}
+
 /// Stops streaming and puts the light back (or switches it off). A scene cannot be restored over the LAN: the light
 /// returns to the last plain colour it had. False when the light did not answer, so it may not have heard.
 pub(crate) fn restore(

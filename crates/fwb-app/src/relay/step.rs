@@ -11,8 +11,8 @@ use fwb_core::govee::{self, MESSAGE_LEN};
 use fwb_core::output::{self, TargetParams};
 use fwb_core::{mix, single, timing};
 
-use super::jobs::{Kind, RESOLVE_EVERY_MS, Values};
-use super::target::Owed;
+use super::jobs::{CONFIRM_TRIES, Kind, RESOLVE_EVERY_MS, Values};
+use super::target::{Confirm, Owed};
 use super::{Now, Relay, signed_until};
 use crate::net::Wire;
 use crate::num;
@@ -34,6 +34,9 @@ const RETRY_RESOLVE_MS: u32 = 15_000;
 /// network; a light switched off at the wall is not chased for ever).
 const HAND_BACK_AGAIN_MS: u32 = 10_000;
 const HAND_BACK_TRIES: u8 = 30;
+/// A Govee light is first looked at this long after it was switched on, then this often until it says it is on.
+const CONFIRM_FIRST_MS: u32 = 2_000;
+const CONFIRM_AGAIN_MS: u32 = 3_000;
 
 /// The box's frame and how old things are, for this pass.
 #[expect(clippy::struct_excessive_bools, reason = "independent facts about one pass")]
@@ -128,6 +131,31 @@ impl Relay {
             }
             self.look_up_when_due(i, now_ms);
             self.hand_back_again(i, now_ms);
+            self.confirm_when_due(i, now_ms);
+        }
+    }
+
+    fn confirm_when_due(&mut self, target: usize, now_ms: u32) {
+        let Some(t) = self.targets.get_mut(target).filter(|t| t.prepared) else {
+            return;
+        };
+        let Some(confirm) = t.confirm else { return };
+        let wait = if confirm.tries == CONFIRM_TRIES {
+            CONFIRM_FIRST_MS
+        } else {
+            CONFIRM_AGAIN_MS
+        };
+        if confirm.asked || now_ms.wrapping_sub(confirm.at_ms) < wait {
+            return;
+        }
+        let (host, brightness) = (t.host.clone(), confirm.brightness);
+        let posted = self.post(target, host, Kind::ConfirmGovee { brightness });
+        if posted && let Some(t) = self.targets.get_mut(target) {
+            t.confirm = Some(Confirm {
+                tries: confirm.tries.saturating_sub(1),
+                asked: true,
+                ..confirm
+            });
         }
     }
 
@@ -211,6 +239,7 @@ impl Relay {
         };
         t.prepared = true; // even if it fails: not tried again on every frame
         t.govee_ready = false;
+        t.confirm = None;
         if t.host != host {
             t.owed = None; // it was owed to another light
         } else if let Some(owed) = &mut t.owed {
@@ -280,6 +309,7 @@ impl Relay {
         }
         if let Some(t) = self.targets.get_mut(target) {
             t.prepared = false;
+            t.confirm = None;
             t.forget_output();
         }
     }
