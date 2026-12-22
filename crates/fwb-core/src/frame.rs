@@ -16,6 +16,10 @@ pub const COLUMNS: usize = 6;
 pub type Rgb = [u8; 3];
 /// The colours of all zones of one picture.
 pub type Zones = [Rgb; ZONES];
+/// A colour being worked on, 0 to 255 per channel.
+pub type Rgbf = [f32; 3];
+/// A picture being worked on: every zone's colour as floats.
+pub type Picture = [Rgbf; ZONES];
 /// The UDP port the box broadcasts to.
 pub const BOX_PORT: u16 = 19875;
 

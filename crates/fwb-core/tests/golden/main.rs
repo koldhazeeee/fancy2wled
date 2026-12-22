@@ -9,6 +9,7 @@
 
 mod frames;
 mod layouts;
+mod mixing;
 
 use fwb_core::layout::Geometry;
 
@@ -43,6 +44,22 @@ fn hex(text: &str) -> Vec<u8> {
         .step_by(2)
         .map(|i| u8::from_str_radix(&text[i..i + 2], 16).expect("hex digits"))
         .collect()
+}
+
+/// Comma- or space-separated floats.
+fn floats(text: &str) -> Vec<f32> {
+    text.split(',').filter(|t| !t.is_empty()).map(number).collect()
+}
+
+/// A zone colour list: 144 hex digits, or 72 floats.
+fn picture(values: &[f32]) -> fwb_core::frame::Picture {
+    assert_eq!(values.len(), 72, "a picture has 72 values");
+    core::array::from_fn(|z| [values[z * 3], values[z * 3 + 1], values[z * 3 + 2]])
+}
+
+fn hex_picture(text: &str) -> fwb_core::frame::Picture {
+    let values: Vec<f32> = hex(text).into_iter().map(f32::from).collect();
+    picture(&values)
 }
 
 fn number<T: std::str::FromStr>(text: &str) -> T {
