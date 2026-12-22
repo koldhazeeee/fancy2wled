@@ -1,29 +1,8 @@
-//! Replays the golden vectors the C++ core is tested with (`test/golden.txt`, written by `tools/make_golden.py` from
-//! the Python reference), so the two implementations are held to the same answers.
-#![expect(
-    clippy::expect_used,
-    reason = "helpers outside #[test]: a broken vector file should stop the run"
-)]
+//! Sync Box frames and DDP headers.
 
 use fwb_core::{ddp, frame};
 
-const GOLDEN: &str = include_str!("../../../test/golden.txt");
-
-/// The space-separated fields of every line of one kind.
-fn vectors(kind: &'static str) -> impl Iterator<Item = Vec<&'static str>> {
-    GOLDEN.lines().filter_map(move |line| {
-        let mut fields = line.split_ascii_whitespace();
-        (fields.next() == Some(kind)).then(|| fields.collect())
-    })
-}
-
-fn hex(text: &str) -> Vec<u8> {
-    assert!(text.len().is_multiple_of(2), "odd number of hex digits");
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).expect("hex digits"))
-        .collect()
-}
+use crate::{hex, vectors};
 
 #[test]
 fn decode_matches_the_reference() {

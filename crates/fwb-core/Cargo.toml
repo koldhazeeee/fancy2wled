@@ -9,6 +9,8 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+# maths without the standard library
+libm = "0.2.16"
 
 [lints]
 workspace = true

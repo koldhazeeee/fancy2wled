@@ -4,9 +4,14 @@
 //! golden vectors (`test/golden.txt`) as the C++ firmware it replaces.
 #![no_std]
 
+#[cfg(test)]
+extern crate std;
+
 pub mod auth;
 pub mod ddp;
 pub mod frame;
 pub mod ident;
 pub mod image;
 pub mod keys;
+pub mod layout;
+mod num;
