@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use esp_idf_svc::hal::cpu::Core;
 use esp_idf_svc::hal::task::thread::ThreadSpawnConfiguration;
-use fwb_app::api::After;
+use fwb_app::api::{After, Device};
 use fwb_app::ha::{Around, BoardStats, HomeAssistant};
 use fwb_app::net::GoveeSessions as _;
 use fwb_core::frame::BOX_PORT;
@@ -139,7 +139,19 @@ pub(crate) struct Assistant {
     connection: HomeAssistant,
     load: stats::Load,
     stepped: Instant,
+    facts: Option<Facts>,
 }
+
+/// The board's facts and measurements, as last gathered.
+struct Facts {
+    read: Instant,
+    device: Device,
+    stats: BoardStats,
+}
+
+/// Gathering them copies strings, searches the task list and walks the whole heap with interrupts off, which a send
+/// can end up waiting for: once a second is plenty for what Home Assistant is told.
+const FACTS_AGE: Duration = Duration::from_secs(1);
 
 impl Assistant {
     pub(crate) fn new() -> Self {
@@ -147,6 +159,7 @@ impl Assistant {
             connection: HomeAssistant::new(),
             load: stats::Load::default(),
             stepped: Instant::now(),
+            facts: None,
         }
     }
 
@@ -156,21 +169,30 @@ impl Assistant {
             return;
         }
         self.stepped = Instant::now();
-        let device = board.device();
-        let (loop_busy, loop_max_ms) = *lock(&board.busy);
-        let stats = BoardStats {
-            cpu: self.load.sample(),
-            loop_busy,
-            loop_max_ms,
-            stack_mqtt: stats::mqtt_stack_free(),
-        };
+        if self.facts.as_ref().is_some_and(|f| f.read.elapsed() >= FACTS_AGE) {
+            self.facts = None;
+        }
+        let load = &mut self.load;
+        let facts = self.facts.get_or_insert_with(|| {
+            let (loop_busy, loop_max_ms) = *lock(&board.busy);
+            Facts {
+                read: Instant::now(),
+                device: board.device(),
+                stats: BoardStats {
+                    cpu: load.sample(),
+                    loop_busy,
+                    loop_max_ms,
+                    stack_mqtt: stats::mqtt_stack_free(),
+                },
+            }
+        });
         let after = {
             let mut app = lock(&board.app);
             let mut around = Around {
                 app: &mut app,
                 relay: &board.relay,
-                device: &device,
-                stats,
+                device: &facts.device,
+                stats: facts.stats,
                 now_ms: board.millis(),
             };
             self.connection.step(&mut around, &mqtt::BoardMqtt)

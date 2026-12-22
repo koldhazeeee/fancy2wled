@@ -49,10 +49,13 @@ fn frame(colour: [u8; 3]) -> Vec<u8> {
 fn only_the_chosen_box_is_listened_to() {
     let mut relay = relay(&json!({ "box": { "host": "192.0.2.10" } }));
     relay.datagram(&frame([1, 2, 3]), Ipv4Addr::new(192, 0, 2, 11), at(100));
-    assert_eq!(relay.zones_json(100)["zones"], Value::Null);
-    assert_eq!(relay.box_json(100)["ignored"]["n"], 1);
+    assert_eq!(super::zones_json(relay.latest_zones(100))["zones"], Value::Null);
+    assert_eq!(relay.box_report(100).json("")["ignored"]["n"], 1);
     relay.datagram(&frame([1, 2, 3]), Ipv4Addr::new(192, 0, 2, 10), at(200));
-    assert_eq!(relay.zones_json(200)["zones"][23], json!([1, 2, 3]));
+    assert_eq!(
+        super::zones_json(relay.latest_zones(200))["zones"][23],
+        json!([1, 2, 3])
+    );
 }
 
 #[test]

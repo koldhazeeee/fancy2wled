@@ -146,7 +146,8 @@ impl Board {
             log::warn!("button: {error}");
             return None;
         }
-        lock(&self.relay).configure(app.relay_config());
+        let config = app.relay_config(); // before the relay is locked: it takes a while
+        lock(&self.relay).configure(config);
         Some(on)
     }
 

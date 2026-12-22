@@ -1,7 +1,13 @@
 //! What the relay reports: the status, the box's zones, the lights as last sent, and the diagnostics file.
+//!
+//! The relay is locked while it works, so what a reply needs is copied out here and the reply built from the copy, with
+//! the lock already let go: building it takes long enough to make the lights wait.
 
-use fwb_core::delay::wled_show_ms;
-use fwb_core::speed::MIN_EVENTS;
+use std::net::Ipv4Addr;
+
+use fwb_core::delay::{RttSummary, wled_show_ms};
+use fwb_core::frame::Zones;
+use fwb_core::speed::{MIN_EVENTS, SpeedResult};
 use serde_json::{Map, Value, json};
 
 use super::input::{Odd, WINDOW_MS, WINDOWS};
@@ -30,6 +36,61 @@ pub(crate) struct Summary {
     pub(crate) targets_ok: [bool; MAX_TARGETS],
 }
 
+/// The figures behind the status.
+pub(crate) struct Report {
+    pub(crate) state: &'static str,
+    pub(crate) input: BoxReport,
+    pub(crate) targets: Vec<TargetReport>,
+}
+
+/// How evenly the box's packets arrived over the last minute.
+struct Arrivals {
+    seconds: f32,
+    packets: u32,
+    bursts: u32,
+    lost: u32,
+    gaps: [u32; 11],
+}
+
+/// The figures behind the status' "box" part.
+pub(crate) struct BoxReport {
+    fps: f32,
+    /// Since the last frame, when there has been one.
+    age_ms: Option<u32>,
+    sender: Ipv4Addr,
+    ignored: u32,
+    ignored_from: Ipv4Addr,
+    ignored_ago_ms: Option<u32>,
+    speed: SpeedResult,
+    speed_shown: Option<i32>,
+    speed_events: u32,
+    problem: bool,
+    cuts: u32,
+    arrivals: Arrivals,
+    tv_off: bool,
+    black_s: u32,
+    understood: u32,
+    new_layout: u32,
+    unreadable: u32,
+}
+
+/// The figures behind one entry of the status' "targets"; its name and address come from the settings.
+pub(crate) struct TargetReport {
+    ip: Option<Ipv4Addr>,
+    ip_age_s: u32,
+    ok: bool,
+    leds: i32,
+    wled_name: String,
+    /// The longest and average age of box frames on the way here.
+    age_ms: Option<(f32, f32)>,
+    probes: RttSummary,
+    answered_ago_s: Option<u32>,
+    wled_fps: i32,
+}
+
+/// What each target shows: its last frame, whether it is white-channel, and whether it is streaming.
+pub(crate) struct LedsReport(Vec<(Vec<u8>, bool, bool)>);
+
 /// Cut to one decimal, half rounding up, as the C++ firmware did.
 fn tenth(value: f32) -> Value {
     number((value * 10.0 + 0.5).floor() / 10.0)
@@ -38,6 +99,135 @@ fn tenth(value: f32) -> Value {
 /// An age in milliseconds, or -1.
 fn ago(at: Option<u32>, now_ms: u32) -> Value {
     at.map_or(json!(-1), |at| json!(now_ms.wrapping_sub(at)))
+}
+
+/// An age already worked out, or -1.
+fn since(age: Option<u32>) -> Value {
+    age.map_or(json!(-1), |age| json!(age))
+}
+
+impl BoxReport {
+    /// The status' "box" part; `host` is the one box listened to, from the settings.
+    #[must_use]
+    pub(crate) fn json(&self, host: &str) -> Value {
+        let seen = self.age_ms.is_some();
+        let net = &self.arrivals;
+        json!({
+            "fps": number(self.fps),
+            "age": since(self.age_ms),
+            "sender": if seen { self.sender.to_string() } else { String::new() },
+            "host": host,
+            "ignored": {
+                "n": self.ignored,
+                "ip": if self.ignored > 0 { self.ignored_from.to_string() } else { String::new() },
+                "agoMs": since(self.ignored_ago_ms),
+            },
+            "speed": {
+                "pct": self.speed_shown.unwrap_or(-1),
+                "n": self.speed.estimates,
+                "mixed": self.speed_shown.is_none() && self.speed.estimates >= MIN_EVENTS,
+                "agree": self.speed.peak,
+                "changes": self.speed_events,
+                "need": MIN_EVENTS,
+            },
+            "problem": self.problem,
+            "cuts": self.cuts,
+            "net": { "seconds": tenth(net.seconds), "packets": net.packets, "bursts": net.bursts, "lost": net.lost,
+                     "hist": net.gaps },
+            "tvOff": self.tv_off,
+            "blackS": self.black_s,
+            "frames": { "understood": self.understood, "newLayout": self.new_layout, "unreadable": self.unreadable },
+        })
+    }
+}
+
+impl TargetReport {
+    fn delay_json(&self, kind: TargetKind) -> Value {
+        let mut delay = Map::new();
+        if let Some((average, longest)) = self.age_ms {
+            delay.insert("ageMs".to_owned(), tenth(average));
+            delay.insert("ageMaxMs".to_owned(), tenth(longest));
+        }
+        let probes = &self.probes;
+        if probes.samples > 0 {
+            delay.insert("probes".to_owned(), json!(probes.samples));
+            delay.insert("lost".to_owned(), json!(probes.lost));
+            delay.insert("probeAgeS".to_owned(), since(self.answered_ago_s));
+            if let (Some(average), Some(min), Some(max)) = (probes.average_ms, probes.min_ms, probes.max_ms) {
+                delay.insert("rttMs".to_owned(), tenth(average));
+                delay.insert("rttMinMs".to_owned(), tenth(min));
+                delay.insert("rttMaxMs".to_owned(), tenth(max));
+            }
+        }
+        if kind == TargetKind::Wled {
+            let leds = usize::try_from(self.leds).unwrap_or(0);
+            if let Some(show) = wled_show_ms(leds, num::signed(self.wled_fps)) {
+                delay.insert("showMs".to_owned(), tenth(show));
+            }
+            if self.wled_fps > 0 {
+                delay.insert("fps".to_owned(), json!(self.wled_fps));
+            }
+        }
+        Value::Object(delay)
+    }
+
+    /// One entry of the status' "targets" (with names and addresses).
+    #[must_use]
+    pub(crate) fn json(&self, s: &Settings) -> Value {
+        json!({
+            "name": s.name,
+            "kind": if s.kind == TargetKind::Govee { "govee" } else { "wled" },
+            "host": s.host,
+            "ip": self.ip.map_or_default(|ip| ip.to_string()),
+            "ipAge": self.ip.map_or(json!(-1), |_| json!(self.ip_age_s)),
+            "enabled": s.enabled,
+            "ok": self.ok,
+            "leds": self.leds,
+            "wledName": self.wled_name,
+            "lat": self.delay_json(s.kind),
+        })
+    }
+}
+
+impl LedsReport {
+    /// What each target shows now: the last frame sent, averaged down to at most 120 colours.
+    #[must_use]
+    pub(crate) fn json(&self) -> Value {
+        let targets: Vec<Value> = self
+            .0
+            .iter()
+            .map(|(last, rgbw, streaming)| {
+                let per = if *rgbw { 4 } else { 3 };
+                let leds = if *streaming { last.len() / per } else { 0 };
+                let samples = leds.min(SAMPLES);
+                let mut rgb = Vec::with_capacity(samples * 3);
+                for k in 0..samples {
+                    let (from, to) = (k * leds / samples, (k + 1) * leds / samples);
+                    let mut sum = [0_u32; 3];
+                    for led in last.chunks_exact(per).take(to).skip(from) {
+                        // RGBW: the white LED adds to all three
+                        let white = if per == 4 { led.get(3).copied().unwrap_or(0) } else { 0 };
+                        for (total, &c) in sum.iter_mut().zip(led) {
+                            *total += u32::from(c.saturating_add(white));
+                        }
+                    }
+                    let n = num::count(to - from).max(1);
+                    rgb.extend(sum.map(|total| u8::try_from(total / n).unwrap_or(255)));
+                }
+                json!({ "leds": leds, "rgb": hex(&rgb) })
+            })
+            .collect();
+        json!({ "targets": targets })
+    }
+}
+
+/// The latest decoded picture and its age.
+#[must_use]
+pub(crate) fn zones_json(latest: Option<(Zones, u32)>) -> Value {
+    match latest {
+        Some((zones, age)) => json!({ "age": age, "zones": zones }),
+        None => json!({ "age": null, "zones": null }),
+    }
 }
 
 impl Relay {
@@ -99,7 +289,7 @@ impl Relay {
         }
     }
 
-    fn network_json(&self, now_ms: u32) -> Value {
+    fn arrivals(&self, now_ms: u32) -> Arrivals {
         let (mut seconds, mut packets, mut bursts, mut lost) = (0.0, 0_u32, 0_u32, 0_u32);
         let mut gaps = [0_u32; 11];
         for (k, w) in self.input.windows.iter().enumerate() {
@@ -121,7 +311,13 @@ impl Relay {
             };
             seconds += num::float(span) / 1000.0;
         }
-        json!({ "seconds": tenth(seconds), "packets": packets, "bursts": bursts, "lost": lost, "hist": gaps })
+        Arrivals {
+            seconds,
+            packets,
+            bursts,
+            lost,
+            gaps,
+        }
     }
 
     /// The status in short.
@@ -148,143 +344,77 @@ impl Relay {
     }
 
     /// The box's latest picture and how old it is.
-    pub(crate) fn latest_zones(&self, now_ms: u32) -> Option<(fwb_core::frame::Zones, u32)> {
+    pub(crate) fn latest_zones(&self, now_ms: u32) -> Option<(Zones, u32)> {
         self.input
             .have
             .then(|| (self.input.zones, now_ms.wrapping_sub(self.input.last_frame_ms)))
     }
 
-    /// The status' "box" part.
+    /// The figures behind the status' "box" part.
     #[must_use]
-    pub fn box_json(&self, now_ms: u32) -> Value {
+    pub(crate) fn box_report(&self, now_ms: u32) -> BoxReport {
         let i = &self.input;
         let fresh = self.fresh_for_status(now_ms);
-        let speed = i.speed.result();
-        let shown = i.speed.shown();
-        let black = if fresh { i.black.black_for_ms(now_ms) / 1000 } else { 0 };
-        json!({
-            "fps": number(self.box_fps(now_ms)),
-            "age": if i.have { json!(now_ms.wrapping_sub(i.last_frame_ms)) } else { json!(-1) },
-            "sender": if i.have { i.sender.to_string() } else { String::new() },
-            "host": self.config.settings.box_host,
-            "ignored": {
-                "n": i.ignored,
-                "ip": if i.ignored > 0 { i.ignored_from.to_string() } else { String::new() },
-                "agoMs": ago((i.ignored > 0).then_some(i.ignored_ms), now_ms),
-            },
-            "speed": {
-                "pct": shown.unwrap_or(-1),
-                "n": speed.estimates,
-                "mixed": shown.is_none() && speed.estimates >= MIN_EVENTS,
-                "agree": speed.peak,
-                "changes": i.speed.events,
-                "need": MIN_EVENTS,
-            },
-            "problem": self.box_problem(now_ms),
-            "cuts": i.cuts,
-            "net": self.network_json(now_ms),
-            "tvOff": fresh && self.tv_off(now_ms, STATUS_STALE_MS),
-            "blackS": black,
-            "frames": { "understood": i.understood, "newLayout": i.new_layout, "unreadable": i.unreadable },
-        })
+        BoxReport {
+            fps: self.box_fps(now_ms),
+            age_ms: i.have.then(|| now_ms.wrapping_sub(i.last_frame_ms)),
+            sender: i.sender,
+            ignored: i.ignored,
+            ignored_from: i.ignored_from,
+            ignored_ago_ms: (i.ignored > 0).then(|| now_ms.wrapping_sub(i.ignored_ms)),
+            speed: i.speed.result(),
+            speed_shown: i.speed.shown(),
+            speed_events: i.speed.events,
+            problem: self.box_problem(now_ms),
+            cuts: i.cuts,
+            arrivals: self.arrivals(now_ms),
+            tv_off: fresh && self.tv_off(now_ms, STATUS_STALE_MS),
+            black_s: if fresh { i.black.black_for_ms(now_ms) / 1000 } else { 0 },
+            understood: i.understood,
+            new_layout: i.new_layout,
+            unreadable: i.unreadable,
+        }
     }
 
-    fn delay_json(t: &Target, kind: TargetKind, now_ms: u32) -> Value {
-        let mut delay = Map::new();
-        if let Some((average, longest)) = t.delay.published {
-            delay.insert("ageMs".to_owned(), tenth(average));
-            delay.insert("ageMaxMs".to_owned(), tenth(longest));
+    fn target_report(t: &Target, now_ms: u32) -> TargetReport {
+        TargetReport {
+            ip: t.ip,
+            ip_age_s: now_ms.wrapping_sub(t.resolved_ms) / 1000,
+            ok: t.wled_ok,
+            leds: t.wled_leds,
+            wled_name: t.wled_name.clone(),
+            age_ms: t.delay.published,
+            probes: t.delay.round_trips.summary(),
+            answered_ago_s: t.delay.answered_ms.map(|at| now_ms.wrapping_sub(at) / 1000),
+            wled_fps: t.delay.wled_fps,
         }
-        let probes = t.delay.round_trips.summary();
-        if probes.samples > 0 {
-            delay.insert("probes".to_owned(), json!(probes.samples));
-            delay.insert("lost".to_owned(), json!(probes.lost));
-            let age = t
-                .delay
-                .answered_ms
-                .map_or(json!(-1), |at| json!(now_ms.wrapping_sub(at) / 1000));
-            delay.insert("probeAgeS".to_owned(), age);
-            if let (Some(average), Some(min), Some(max)) = (probes.average_ms, probes.min_ms, probes.max_ms) {
-                delay.insert("rttMs".to_owned(), tenth(average));
-                delay.insert("rttMinMs".to_owned(), tenth(min));
-                delay.insert("rttMaxMs".to_owned(), tenth(max));
-            }
-        }
-        if kind == TargetKind::Wled {
-            let leds = usize::try_from(t.wled_leds).unwrap_or(0);
-            if let Some(show) = wled_show_ms(leds, num::signed(t.delay.wled_fps)) {
-                delay.insert("showMs".to_owned(), tenth(show));
-            }
-            if t.delay.wled_fps > 0 {
-                delay.insert("fps".to_owned(), json!(t.delay.wled_fps));
-            }
-        }
-        Value::Object(delay)
     }
 
-    /// The status' "targets" (with names and addresses).
+    /// The figures behind the status, one entry for each target in the settings.
     #[must_use]
-    pub fn targets_json(&self, now_ms: u32) -> Vec<Value> {
-        self.config
-            .settings
-            .targets
-            .iter()
-            .zip(&self.targets)
-            .map(|(s, t)| {
-                json!({
-                    "name": s.name,
-                    "kind": if s.kind == TargetKind::Govee { "govee" } else { "wled" },
-                    "host": s.host,
-                    "ip": t.ip.map_or_default(|ip| ip.to_string()),
-                    "ipAge": t.ip.map_or(json!(-1), |_| json!(now_ms.wrapping_sub(t.resolved_ms) / 1000)),
-                    "enabled": s.enabled,
-                    "ok": t.wled_ok,
-                    "leds": t.wled_leds,
-                    "wledName": t.wled_name,
-                    "lat": Self::delay_json(t, s.kind, now_ms),
-                })
-            })
-            .collect()
-    }
-
-    /// The latest decoded picture.
-    #[must_use]
-    pub fn zones_json(&self, now_ms: u32) -> Value {
-        if !self.input.have {
-            return json!({ "age": null, "zones": null });
+    pub(crate) fn report(&self, now_ms: u32) -> Report {
+        Report {
+            state: self.state(now_ms),
+            input: self.box_report(now_ms),
+            targets: self
+                .targets
+                .iter()
+                .take(self.config.settings.targets.len())
+                .map(|t| Self::target_report(t, now_ms))
+                .collect(),
         }
-        json!({ "age": now_ms.wrapping_sub(self.input.last_frame_ms), "zones": self.input.zones })
     }
 
-    /// What each target shows now: the last frame sent, averaged down to at most 120 colours.
+    /// Each target's last frame.
     #[must_use]
-    pub fn leds_json(&self) -> Value {
-        let targets: Vec<Value> = self
-            .targets
-            .iter()
-            .take(self.config.settings.targets.len())
-            .map(|t| {
-                let per = if t.last_rgbw { 4 } else { 3 };
-                let leds = if t.prepared { t.last.len() / per } else { 0 };
-                let samples = leds.min(SAMPLES);
-                let mut rgb = Vec::with_capacity(samples * 3);
-                for k in 0..samples {
-                    let (from, to) = (k * leds / samples, (k + 1) * leds / samples);
-                    let mut sum = [0_u32; 3];
-                    for led in t.last.chunks_exact(per).take(to).skip(from) {
-                        // RGBW: the white LED adds to all three
-                        let white = if per == 4 { led.get(3).copied().unwrap_or(0) } else { 0 };
-                        for (total, &c) in sum.iter_mut().zip(led) {
-                            *total += u32::from(c.saturating_add(white));
-                        }
-                    }
-                    let n = num::count(to - from).max(1);
-                    rgb.extend(sum.map(|total| u8::try_from(total / n).unwrap_or(255)));
-                }
-                json!({ "leds": leds, "rgb": hex(&rgb) })
-            })
-            .collect();
-        json!({ "targets": targets })
+    pub(crate) fn leds_report(&self) -> LedsReport {
+        LedsReport(
+            self.targets
+                .iter()
+                .take(self.config.settings.targets.len())
+                .map(|t| (t.last.clone(), t.last_rgbw, t.prepared))
+                .collect(),
+        )
     }
 
     fn sample_json(odd: &Odd, now_ms: u32) -> Value {

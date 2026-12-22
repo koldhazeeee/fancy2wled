@@ -22,8 +22,11 @@ pub mod wled;
 
 /// Hands the settings to the relay when they changed.
 pub(crate) fn sync<S: store::Store>(app: &state::App<S>, relay: &std::sync::Mutex<relay::Relay>) {
-    let mut relay = relay.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if relay.generation() != app.generation() {
-        relay.configure(app.relay_config());
+    let lock = || relay.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if lock().generation() == app.generation() {
+        return;
     }
+    // built before the lock is taken: laying out every strip takes a while, and the lights wait for the lock
+    let config = app.relay_config();
+    lock().configure(config);
 }

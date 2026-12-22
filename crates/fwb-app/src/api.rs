@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use crate::assets::{self, Asset};
 use crate::json::{as_i32, number};
 use crate::net::Network;
-use crate::relay::{FinderTarget, MarkBlock, Relay};
+use crate::relay::{FinderTarget, MarkBlock, Relay, zones_json};
 use crate::state::App;
 use crate::store::Store;
 use crate::update::Firmware;
@@ -387,11 +387,18 @@ impl<S: Store> Server<'_, S> {
     }
 
     fn status(&self, now_ms: u64) -> Value {
-        let relay = self.synced();
         let now = num::wrapping_ms(now_ms);
+        // copied out, and the relay let go before the reply is built
+        let report = self.synced().report(now);
+        let settings = self.app.live();
         let device = self.device;
         let [free, lowest, largest] = device.heap;
-        let targets = relay.targets_json(now);
+        let targets: Vec<Value> = report
+            .targets
+            .iter()
+            .zip(&settings.targets)
+            .map(|(t, s)| t.json(s))
+            .collect();
         let first = targets.first().map_or(
             Value::Null,
             |t| json!({ "host": t["host"], "ok": t["ok"], "leds": t["leds"], "name": t["wledName"] }),
@@ -406,8 +413,8 @@ impl<S: Store> Server<'_, S> {
             "rssi": device.rssi,
             "channel": device.channel,
             "uptime": device.uptime_s,
-            "state": relay.state(now),
-            "enabled": self.app.live().enabled,
+            "state": report.state,
+            "enabled": settings.enabled,
             "https": false,
             "heap": free,
             "heapMin": lowest,
@@ -419,7 +426,7 @@ impl<S: Store> Server<'_, S> {
             for (key, value) in [
                 ("reset", self.reset_json()),
                 ("mqtt", self.mqtt_json()),
-                ("box", relay.box_json(now)),
+                ("box", report.input.json(&settings.box_host)),
                 ("targets", Value::Array(targets)),
                 ("wled", first),
             ] {
@@ -574,8 +581,14 @@ impl<S: Store> Server<'_, S> {
             "/api/config" => Ok(ok(self.app.config())),
             "/api/status" => Ok(ok(self.status(request.now_ms))),
             "/api/ha" => Ok(ok(self.home_assistant(request.now_ms))),
-            "/api/zones" => Ok(ok(self.synced().zones_json(now))),
-            "/api/leds" => Ok(ok(self.synced().leds_json())),
+            "/api/zones" => {
+                let latest = self.synced().latest_zones(now);
+                Ok(ok(zones_json(latest)))
+            }
+            "/api/leds" => {
+                let shown = self.synced().leds_report();
+                Ok(ok(shown.json()))
+            }
             "/api/diag" => {
                 let mut response = ok(self.diagnostics(request.now_ms));
                 let file = "attachment; filename=\"fancy2wled-diagnostics.json\"";

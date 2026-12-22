@@ -25,7 +25,7 @@ use fwb_core::timing::FlashLimit;
 pub use jobs::{Done, Job};
 pub use perf::PerfSample;
 pub use session::FinderTarget;
-pub(crate) use status::Summary;
+pub(crate) use status::{Summary, zones_json};
 pub use target::MarkBlock;
 
 use crate::settings::{MAX_TARGETS, Settings};
