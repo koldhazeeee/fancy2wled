@@ -205,7 +205,10 @@ Why the other targets are missed: Rust's compiler for this chip cannot use its f
 compile) and has no fused multiply-add for decimals. Twice as fast as C++ would take the chip's vector instructions,
 which means hand-written assembly and `unsafe`.
 
-The soak: `python tools/soak_log.py <board> --hours 24`, then `--report captures/soak.csv`.
+The soak: `python tools/soak_log.py <board> --hours 24`, then `--report captures/soak.csv`. The first one passed every
+check for 3.4 of its 24 hours (no restart, lowest free memory 127 KB, memory flat) and was then stopped to put the
+review fixes on the board. With those fixes the whole test passes there (386 of 386), and the delay measured 2.6 to 2.7 ms
+in two runs (2.5 ms in the one run before).
 
 ## Found while testing the C++ firmware
 
@@ -241,7 +244,7 @@ too, where its `atoms3-phonecal` build still serves `/calibrate`).
 | 6 | Relay: WLED and Govee outputs, TV off, fades, test pattern, markers, finder | the relay tests pass on the PC | done |
 | 7 | Web API, setup page without phone calibration, MQTT and Home Assistant | the whole end-to-end test passes on the PC | done |
 | 8 | Firmware: setup access point, mDNS, LED, button, updates | the whole end-to-end test passes on the board | done |
-| 9 | Speed pass and a day-long soak | the targets below, measured | measured, soak running |
+| 9 | Speed pass and a day-long soak | the targets below, measured | measured; full-length soak running |
 | 10 | Release: CI builds the image, docs updated, C++ removed | | |
 
 Stage 3 is early on purpose: booting a new ESP-IDF application on the old bootloader is the biggest risk.
