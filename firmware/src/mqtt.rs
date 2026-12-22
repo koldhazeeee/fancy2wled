@@ -5,9 +5,12 @@ use std::time::Duration;
 
 use esp_idf_svc::mqtt::client::{Details, EspMqttClient, EventPayload, LwtConfiguration, MqttClientConfiguration, QoS};
 use esp_idf_svc::sys::esp_mqtt_error_type_t_MQTT_ERROR_TYPE_CONNECTION_REFUSED as REFUSED;
-use fwb_app::net::{Mqtt, MqttEvent, MqttOptions, MqttSession};
+use fwb_app::net::{Mqtt, MqttEvent, MqttOptions, MqttSession, Network as _, url_host};
 
-pub(crate) struct BoardMqtt;
+use crate::net::BoardNetwork;
+
+/// Opens connections, looking the broker's name up where the client cannot.
+pub(crate) struct BoardMqtt<'a>(pub(crate) &'a BoardNetwork);
 
 struct Session {
     client: EspMqttClient<'static>,
@@ -21,9 +24,10 @@ fn report(events: &Sender<MqttEvent>, event: MqttEvent) {
     }
 }
 
-impl Mqtt for BoardMqtt {
+impl Mqtt for BoardMqtt<'_> {
     fn open(&self, options: MqttOptions) -> Option<Box<dyn MqttSession>> {
-        let url = format!("mqtt://{}:{}", options.host, options.port);
+        let host = url_host(&options.host, |name| self.0.resolve(name))?;
+        let url = format!("mqtt://{host}:{}", options.port);
         let configuration = MqttClientConfiguration {
             client_id: Some(&options.client_id),
             keep_alive_interval: Some(Duration::from_secs(30)),

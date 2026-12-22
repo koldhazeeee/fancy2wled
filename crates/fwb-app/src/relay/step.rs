@@ -12,6 +12,7 @@ use fwb_core::output::{self, TargetParams};
 use fwb_core::{mix, single, timing};
 
 use super::jobs::{Kind, RESOLVE_EVERY_MS, Values};
+use super::target::Owed;
 use super::{Now, Relay, signed_until};
 use crate::net::Wire;
 use crate::num;
@@ -29,6 +30,10 @@ const KEEPALIVE_MS: u32 = 1000;
 const GOVEE_GAP_MS: u32 = 80;
 /// A name not found yet is tried again this often.
 const RETRY_RESOLVE_MS: u32 = 15_000;
+/// A hand-back that did not get through is tried again this often, this many times (five minutes of being on the
+/// network; a light switched off at the wall is not chased for ever).
+const HAND_BACK_AGAIN_MS: u32 = 10_000;
+const HAND_BACK_TRIES: u8 = 30;
 
 /// The box's frame and how old things are, for this pass.
 #[expect(clippy::struct_excessive_bools, reason = "independent facts about one pass")]
@@ -122,7 +127,38 @@ impl Relay {
                 }
             }
             self.look_up_when_due(i, now_ms);
+            self.hand_back_again(i, now_ms);
         }
+    }
+
+    /// Tries again to hand back a light that did not hear it, unless something else has taken it over meanwhile.
+    fn hand_back_again(&mut self, target: usize, now_ms: u32) {
+        let busy = self.changing(target);
+        let Some(t) = self.targets.get_mut(target) else {
+            return;
+        };
+        let Some(owed) = t.owed else { return };
+        let lit = t.finder.active || t.finder.end_pending || t.held_for_finder || t.mark.until_ms.is_some();
+        if busy || lit || t.prepared || now_ms.wrapping_sub(owed.at_ms) < HAND_BACK_AGAIN_MS {
+            return;
+        }
+        let known = owed.force_off || t.before.as_ref().is_some_and(|b| b.host == t.host);
+        if !known || owed.tries >= HAND_BACK_TRIES {
+            t.owed = None;
+            return;
+        }
+        t.owed = Some(Owed { at_ms: now_ms, ..owed });
+        let (host, restore, force_off) = (t.host.clone(), owed.restore, owed.force_off);
+        let job = if t.kind == TargetKind::Govee {
+            Kind::RestoreGovee { restore, force_off }
+        } else {
+            Kind::RestoreWled {
+                restore,
+                force_off,
+                values: Values::Remembered,
+            }
+        };
+        self.post(target, host, job);
     }
 
     fn look_up_when_due(&mut self, target: usize, now_ms: u32) {
@@ -175,6 +211,11 @@ impl Relay {
         };
         t.prepared = true; // even if it fails: not tried again on every frame
         t.govee_ready = false;
+        if t.host != host {
+            t.owed = None; // it was owed to another light
+        } else if let Some(owed) = &mut t.owed {
+            owed.tries = 0;
+        }
         host.clone_into(&mut t.host);
         t.restore = restore;
         // coming back after "TV off": switch it on whatever the target's setting says

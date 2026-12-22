@@ -4,6 +4,7 @@
 pub mod api;
 mod apply;
 mod assets;
+pub mod boot;
 mod govee;
 pub mod ha;
 mod json;

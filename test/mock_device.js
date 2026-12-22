@@ -72,6 +72,7 @@ function createDevice(opts) {
     if (req.method === 'GET') {
       calls.push('GET ' + p);
       if (p === '/api/status') {
+        if (state.refuse) return json(res, 403, { error: state.refuse });
         // a name points to some address (192.0.2.51) unless the test says it was not found yet; an IP address is its own address
         const addrOf = h => !h ? '' : (/^\d+\.\d+\.\d+\.\d+$/.test(h) ? h : (state.nameNotFound ? '' : '192.0.2.51'));
         const targets = state.cfg.targets.map(t => ({ name: t.name, kind: t.kind || 'wled', host: t.wled.host, ip: addrOf(t.wled.host), ipAge: addrOf(t.wled.host) ? 7 : -1, enabled: t.enabled, ok: !!t.wled.host, leds: t.kind === 'govee' ? t.wled.count : ((state.totals && state.totals[t.wled.host]) || state.total), wledName: 'WLED', lat: (state.lat && state.lat[t.name]) || {} }));   // delay tracking: state.lat[name] = the "lat" object the board reports

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use esp_idf_svc::http::Method;
 use esp_idf_svc::http::client::{Configuration, EspHttpConnection};
 use esp_idf_svc::mdns::{EspMdns, Interface, Protocol, QueryResult};
-use fwb_app::net::{Listener, Network, Wire};
+use fwb_app::net::{Listener, Network, Wire, url_host};
 use fwb_app::relay::Now;
 
 use crate::wifi::Radio;
@@ -136,11 +136,15 @@ impl BoardNetwork {
 
 impl Network for BoardNetwork {
     fn http_get(&self, host: &str, path: &str, timeout: Duration) -> Option<Vec<u8>> {
+        let host = url_host(host, |name| self.resolve(name))?;
         let (status, body) = request(Method::Get, &format!("http://{host}{path}"), None, timeout)?;
         (status == 200).then_some(body)
     }
 
     fn http_post_json(&self, host: &str, path: &str, body: &str, timeout: Duration) -> bool {
+        let Some(host) = url_host(host, |name| self.resolve(name)) else {
+            return false;
+        };
         request(Method::Post, &format!("http://{host}{path}"), Some(body), timeout)
             .is_some_and(|(status, _)| status == 200)
     }

@@ -198,7 +198,7 @@ impl Assistant {
                 stats: facts.stats,
                 now_ms: board.millis(),
             };
-            self.connection.step(&mut around, &mqtt::BoardMqtt)
+            self.connection.step(&mut around, &mqtt::BoardMqtt(&board.network))
         };
         *lock(&board.broker) = (self.connection.connected(), self.connection.error().to_owned());
         if after == After::Restart {

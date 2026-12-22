@@ -149,6 +149,162 @@ fn a_board_off_the_network_leaves_the_lights_alone() {
     assert_eq!(queued(|k| matches!(k, Kind::RestoreWled { .. })), 0);
 }
 
+/// A WLED that can be cut off: it answers, and takes changes, only while it is there.
+struct Strip {
+    there: std::sync::atomic::AtomicBool,
+    /// On, and the brightness.
+    state: Mutex<(bool, i64)>,
+}
+
+impl Strip {
+    fn new() -> Self {
+        Self {
+            there: true.into(),
+            state: Mutex::new((false, 40)),
+        }
+    }
+
+    fn cut_off(&self, cut: bool) {
+        self.there.store(!cut, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn there(&self) -> bool {
+        self.there.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn state(&self) -> (bool, i64) {
+        *self.state.lock().unwrap()
+    }
+}
+
+impl Network for Strip {
+    fn http_get(&self, _: &str, path: &str, _: Duration) -> Option<Vec<u8>> {
+        let (on, bri) = self.state();
+        let reply = if path == "/json/info" {
+            json!({ "name": "S", "leds": { "count": 10 } })
+        } else {
+            json!({ "on": on, "bri": bri })
+        };
+        self.there().then(|| reply.to_string().into_bytes())
+    }
+    fn http_post_json(&self, _: &str, _: &str, body: &str, _: Duration) -> bool {
+        if self.there() {
+            let change: Value = serde_json::from_str(body).unwrap();
+            let mut state = self.state.lock().unwrap();
+            state.0 = change["on"].as_bool().unwrap_or(state.0);
+            state.1 = change["bri"].as_i64().unwrap_or(state.1);
+        }
+        self.there()
+    }
+    fn resolve(&self, _: &str) -> Option<Ipv4Addr> {
+        None
+    }
+    fn connect_time(&self, _: &str, _: u16, _: Duration) -> Option<f32> {
+        None
+    }
+    fn send(&self, _: SocketAddrV4, _: &[u8]) -> bool {
+        self.there()
+    }
+    fn listen(&self, _: u16) -> Option<Box<dyn Listener + '_>> {
+        None
+    }
+    fn sleep(&self, _: Duration) {}
+    fn now(&self) -> Duration {
+        Duration::ZERO
+    }
+    fn discover_wleds(&self) -> Vec<(String, Ipv4Addr)> {
+        Vec::new()
+    }
+    fn wifi_networks(&self) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+struct NoRecords;
+
+impl GoveeSessions for NoRecords {
+    fn load(&self, _: usize) -> Option<(String, GoveeState)> {
+        None
+    }
+    fn save(&self, _: usize, _: &str, _: GoveeState) {}
+    fn clear(&self, _: usize) {}
+}
+
+fn run_jobs(relay: &mut Relay, strip: &Strip, now: Now) {
+    while let Some(job) = relay.take_job(now.ms) {
+        let done = job.run(strip, &NoRecords);
+        relay.finish_job(done, now.ms);
+    }
+}
+
+/// A stream to the strip (off, at 40, before it), and then the box goes quiet just as the network has gone: the
+/// hand-back does not get there.
+fn cut_off_while_handing_back(strip: &Strip) -> Relay {
+    let mut relay = relay(&json!({ "wled": { "host": "192.0.2.30", "count": 10, "brightness": 200 } }));
+    carry_on(&mut relay, &mut Sent::default(), 100, 90);
+    run_jobs(&mut relay, strip, at(1900));
+    assert_eq!(strip.state(), (true, 200));
+    strip.cut_off(true);
+    relay.step(at(7000), &mut Sent::default());
+    run_jobs(&mut relay, strip, at(7000));
+    strip.cut_off(false);
+    assert_eq!(strip.state(), (true, 200));
+    relay
+}
+
+#[test]
+fn a_hand_back_that_did_not_arrive_is_tried_again() {
+    let strip = Strip::new();
+    let mut relay = cut_off_while_handing_back(&strip);
+    for seconds in 8..40 {
+        relay.step(at(seconds * 1000), &mut Sent::default());
+        run_jobs(&mut relay, &strip, at(seconds * 1000));
+    }
+    assert_eq!(strip.state(), (false, 40));
+}
+
+#[test]
+fn a_light_the_finder_is_using_is_left_alone() {
+    let strip = Strip::new();
+    let mut relay = cut_off_while_handing_back(&strip);
+    relay.finder_hold(0, true);
+    for seconds in 8..40 {
+        relay.step(at(seconds * 1000), &mut Sent::default());
+        run_jobs(&mut relay, &strip, at(seconds * 1000));
+    }
+    assert_eq!(strip.state(), (true, 200));
+}
+
+#[test]
+fn a_stream_that_returns_first_keeps_the_state_from_before_it() {
+    let strip = Strip::new();
+    let mut relay = cut_off_while_handing_back(&strip);
+    // the box is back before the next try: the strip now reads as the stream left it
+    carry_on(&mut relay, &mut Sent::default(), 9000, 90);
+    run_jobs(&mut relay, &strip, at(10_800));
+    relay.step(at(16_000), &mut Sent::default());
+    run_jobs(&mut relay, &strip, at(16_000));
+    assert_eq!(strip.state(), (false, 40));
+}
+
+#[test]
+fn a_govee_light_that_does_not_answer_has_not_been_handed_back() {
+    let before = GoveeState {
+        on: true,
+        brightness: 30,
+        colour: [1, 2, 3],
+    };
+    let ip = Ipv4Addr::new(192, 0, 2, 20);
+    assert!(!crate::govee::restore(&Strip::new(), ip, true, Some(before), false));
+    assert!(crate::govee::restore(
+        &OneLight::default(),
+        ip,
+        true,
+        Some(before),
+        false
+    ));
+}
+
 /// A network with one Govee light on it that answers its state, and a record of everything done, in order.
 #[derive(Default)]
 struct OneLight(Mutex<Vec<String>>);

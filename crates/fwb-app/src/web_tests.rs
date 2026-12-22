@@ -286,6 +286,9 @@ fn other_sites_cannot_use_the_relay_through_a_browser() {
         "relay",
         "[fe80::1]",
         "a.fritz.box",
+        "fancy2wled.attlocal.net",
+        "fancy2wled.mynetworksettings.com",
+        "fancy2wled.speedport.ip:80",
     ] {
         let origin = format!("http://{host}");
         assert_eq!(post(&mut board, json, host, Some(&origin)), 200, "{host}");
@@ -312,5 +315,42 @@ fn other_sites_cannot_use_the_relay_through_a_browser() {
             origin: None,
         };
         assert_eq!(board.from(Method::Get, "/api/config", json, source), 403);
+    }
+}
+
+/// A body that arrives in pieces, each after the reader has given up waiting `stalls` times.
+struct Stalling<'a> {
+    data: &'a [u8],
+    stalls: u32,
+    waited: u32,
+}
+
+impl std::io::Read for Stalling<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if self.waited < self.stalls {
+            self.waited += 1;
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        self.waited = 0;
+        let length = buffer.len().min(1000);
+        self.data.read(&mut buffer[..length])
+    }
+}
+
+#[test]
+fn an_upload_waits_out_a_slow_network() {
+    let image = image(false);
+    for (stalls, goes_through) in [(10, true), (11, false)] {
+        let (mut board, flash) = (Board::new(), Flash::default());
+        let mut body = Stalling {
+            data: &image,
+            stalls,
+            waited: 0,
+        };
+        let response = board
+            .server(&flash)
+            .update(Source::default(), Some(PASSWORD), image.len(), 0, &mut body);
+        assert_eq!(response.status == 200, goes_through, "{stalls}: {}", error(&response));
+        assert_eq!(*flash.finished.lock().unwrap(), goes_through);
     }
 }

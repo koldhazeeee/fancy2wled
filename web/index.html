@@ -420,7 +420,7 @@ input[type=range].wide{width:100%}
     var opt=body===undefined?{}:{method:'POST',headers:h,body:JSON.stringify(body)};
     var r=await fetch(path,opt),t=await r.text(),d={};try{d=JSON.parse(t);}catch(e){}
     if(r.status===401&&d.auth&&!again){try{sessionStorage.removeItem('fwbPw');}catch(e){}if(await askPw(d.error||'This setup page has a password.'))return j(path,body,true);}
-    if(!r.ok)throw new Error(d.error||('HTTP '+r.status));return d;
+    if(!r.ok){var x=new Error(d.error||('HTTP '+r.status));x.answered=true;throw x;}return d;
   }
   function pill(id,cls,txt){var e=$(id);e.className='pill '+cls;e.textContent=txt;}
   function show(id,on){$(id).classList.toggle('hidden',!on);}
@@ -760,7 +760,7 @@ input[type=range].wide{width:100%}
         else e.innerHTML='<span class="warn">Not connected'+(m.error?': '+esc(m.error):'')+'</span>';}
       info();
       return s;
-    }catch(e){pill('pWifi','bad','No connection to the relay');return null;}
+    }catch(e){pill('pWifi','bad',e.answered?e.message:'No connection to the relay');return null;}   // answered: the relay says why it refused
   }
 
   /* ----------------------------------------- where the LEDs are -> what the page shows */

@@ -25,10 +25,10 @@ use esp_idf_svc::hal::reset::{self, ResetReason};
 use esp_idf_svc::log::EspLogger;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use fwb_app::api::Device;
+use fwb_app::boot::{self, Link as Network, Pressed};
 use fwb_app::relay::{Now, Relay};
 use fwb_app::state::App;
 use fwb_app::update::Firmware as _;
-use serde_json::json;
 
 use crate::flash::{FlashSessions, FlashStore};
 use crate::led::{Button, Led, Press};
@@ -45,7 +45,6 @@ pub(crate) const HOSTNAME: &str = "fancy2wled";
 #[used]
 static IMAGE_MARK: [u8; 23] = *b"FANCY2WLED-IMAGE-MARK-1";
 
-const CONFIRM_AFTER: Duration = Duration::from_secs(45);
 const GIVE_UP_AFTER: Duration = Duration::from_secs(120);
 /// How often the link is looked at.
 const LINK_CHECK: Duration = Duration::from_millis(250);
@@ -167,14 +166,18 @@ impl Board {
         let Some(mut app) = try_lock(&self.app) else {
             return Toggle::Busy;
         };
-        let on = !app.live().enabled;
-        if let Err(error) = app.change(&json!({ "relay": { "enabled": on } }), self.millis()) {
-            log::warn!("button: {error}");
-            return Toggle::Refused;
+        match boot::press(&mut app, boot::Button::Tap, self.millis()) {
+            Ok(Pressed::Sync(on)) => {
+                let config = app.relay_config(); // before the relay is locked: it takes a while
+                lock(&self.relay).configure(config);
+                Toggle::Done(on)
+            }
+            Ok(Pressed::Erased) => Toggle::Refused,
+            Err(error) => {
+                log::warn!("button: {error}");
+                Toggle::Refused
+            }
         }
-        let config = app.relay_config(); // before the relay is locked: it takes a while
-        lock(&self.relay).configure(config);
-        Toggle::Done(on)
     }
 
     fn colour(&self, state: &str, blink: bool) -> [u8; 3] {
@@ -241,6 +244,40 @@ impl Front {
         self.led.show(colour);
     }
 
+    /// Shows what a tap did, briefly.
+    fn tapped_to(&mut self, on: bool) {
+        let colour = if on { [0, 40, 0] } else { [30, 0, 40] };
+        self.flash = Some((colour, Instant::now() + Duration::from_millis(350)));
+    }
+
+    /// Erases every setting and restarts; the light goes red first.
+    fn erase(&mut self, app: &mut App<FlashStore>, now_ms: u64) -> ! {
+        self.led.show([40, 0, 0]);
+        if let Err(error) = boot::press(app, boot::Button::Hold, now_ms) {
+            log::warn!("button: {error}");
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        reset::restart();
+    }
+
+    /// The button and the light while the stored network is being joined: a tap and a long hold work as ever.
+    fn while_joining(&mut self, app: &mut App<FlashStore>, elapsed_ms: u64) {
+        let blink = (elapsed_ms / 500) % 2 == 1;
+        match self.press(blink) {
+            Press::Tap => match boot::press(app, boot::Button::Tap, elapsed_ms) {
+                Ok(Pressed::Sync(on)) => self.tapped_to(on),
+                Ok(Pressed::Erased) => {}
+                Err(error) => log::warn!("button: {error}"),
+            },
+            Press::Reset => self.erase(app, elapsed_ms),
+            Press::None => match self.flash {
+                Some((colour, until)) if Instant::now() < until => self.led.show(colour),
+                _ => self.led.show([0, 0, if blink { 20 } else { 2 }]),
+            },
+            Press::Warning => {}
+        }
+    }
+
     fn step(&mut self, board: &Board, wire: &mut Udp) {
         let blink = (board.millis() / 150) % 2 == 1;
         match self.press(blink) {
@@ -250,9 +287,7 @@ impl Front {
                 if !board.access_point {
                     board.stop_all(wire); // hand the lights back before everything is erased
                 }
-                lock(&board.app).factory_reset();
-                std::thread::sleep(Duration::from_millis(200));
-                reset::restart();
+                self.erase(&mut lock(&board.app), board.millis());
             }
             Press::Tap => self.tapped = true,
             Press::None => {}
@@ -263,8 +298,7 @@ impl Front {
                 Toggle::Refused => self.tapped = false,
                 Toggle::Done(on) => {
                     self.tapped = false;
-                    let colour = if on { [0, 40, 0] } else { [30, 0, 40] };
-                    self.flash = Some((colour, Instant::now() + Duration::from_millis(350)));
+                    self.tapped_to(on);
                 }
             }
         }
@@ -287,10 +321,7 @@ fn supervise(board: &Board, radio: &Radio, front: &mut Front, mut wire: Udp) -> 
             checked = Instant::now();
             if let Some(link) = radio.link_if_free() {
                 if board.access_point {
-                    // the stored network came back (the router was still starting): start again, joined
-                    if link.connected && !saved.is_empty() {
-                        board.request_restart();
-                    } else if !saved.is_empty() && tried.elapsed() >= Duration::from_secs(30) {
+                    if !link.connected && !saved.is_empty() && tried.elapsed() >= Duration::from_secs(30) {
                         tried = Instant::now();
                         radio.reconnect();
                     }
@@ -306,14 +337,23 @@ fn supervise(board: &Board, radio: &Radio, front: &mut Front, mut wire: Udp) -> 
                 *lock(&board.link) = link;
             }
         }
-        let settled = if board.access_point {
-            saved.is_empty()
+        let connected = lock(&board.link).connected;
+        let network = if board.access_point {
+            Network::Setup {
+                stored: !saved.is_empty(),
+                connected,
+            }
         } else {
-            lock(&board.link).connected
+            Network::Station { connected }
         };
-        if !CONFIRMED.load(Ordering::SeqCst) && settled && serving.elapsed() >= CONFIRM_AFTER {
+        let decision = boot::decide(network, CONFIRMED.load(Ordering::SeqCst), serving.elapsed());
+        if decision.confirm {
             board.firmware.confirm()?;
             CONFIRMED.store(true, Ordering::SeqCst);
+        }
+        if decision.rejoin {
+            // the stored network is there after all (the router was still starting): start again, joined
+            board.request_restart();
         }
         if board.restart_due() {
             if !board.access_point {
@@ -344,7 +384,7 @@ fn run() -> Res<()> {
     let events = EspSystemEventLoop::take()?;
     // never `take()`: it erases every setting if it thinks the partition is full or from a newer version
     let partition = EspDefaultNvsPartition::take_with(false)?;
-    let app = App::new(FlashStore::open(partition.clone())?);
+    let mut app = App::new(FlashStore::open(partition.clone())?);
     let sessions = FlashSessions::open(partition)?;
     let mut front = Front {
         led: Led::new(peripherals.pins.gpio35)?,
@@ -360,10 +400,8 @@ fn run() -> Res<()> {
     let (ssid, password) = (app.saved().ssid.clone(), app.saved().wifi_password.clone());
     let joined = !ssid.is_empty()
         && radio.join(&ssid, &password, &mut || {
-            let blink = (started.elapsed().as_millis() / 500) % 2 == 1;
-            if front.press(blink) == Press::None {
-                front.led.show([0, 0, if blink { 20 } else { 2 }]);
-            }
+            let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            front.while_joining(&mut app, elapsed_ms);
         })?;
     if !joined {
         log::warn!("opening the setup access point {}", wifi::AP_SSID);

@@ -31,6 +31,17 @@ impl Snapshot {
     }
 }
 
+/// A hand-back that did not reach the light (the network had gone, usually). It is tried again, and until one gets
+/// through, the state from before the stream is kept: the light's own answer would be the stream's.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Owed {
+    /// As asked for: put the state back, or switch off.
+    pub(super) restore: bool,
+    pub(super) force_off: bool,
+    pub(super) tries: u8,
+    pub(super) at_ms: u32,
+}
+
 /// The LED finder lighting a target.
 #[derive(Clone, Debug, Default)]
 #[expect(clippy::struct_excessive_bools, reason = "independent facts about a session")]
@@ -220,6 +231,7 @@ pub(super) struct Target {
     pub(super) before: Option<Snapshot>,
     /// Switched off because the TV went off: the next stream switches it on again.
     pub(super) off_by_tv: bool,
+    pub(super) owed: Option<Owed>,
     pub(super) wled_ok: bool,
     pub(super) wled_leds: i32,
     pub(super) wled_name: String,
@@ -262,6 +274,7 @@ impl Default for Target {
             govee_ready: false,
             before: None,
             off_by_tv: false,
+            owed: None,
             wled_ok: false,
             wled_leds: 0,
             wled_name: String::new(),

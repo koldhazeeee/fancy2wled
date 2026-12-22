@@ -133,15 +133,16 @@ fn stream(net: &dyn Network, ip: Ipv4Addr, on: bool) {
     }
 }
 
-/// Puts the light on or off and looks until it says so.
-fn set_power(net: &dyn Network, ip: Ipv4Addr, on: bool) {
+/// Puts the light on or off and looks until it says so; false when it never does.
+fn set_power(net: &dyn Network, ip: Ipv4Addr, on: bool) -> bool {
     for _ in 0..5 {
         turn(net, ip, on);
         net.sleep(Duration::from_millis(1500));
         if status(net, ip).is_some_and(|s| s.on == on) {
-            return;
+            return true;
         }
     }
+    false
 }
 
 /// Reads the light's state (`None` when it cannot be had: it cannot be put back then), hands it to `remember` before
@@ -177,16 +178,21 @@ pub(crate) fn prepare(
 }
 
 /// Stops streaming and puts the light back (or switches it off). A scene cannot be restored over the LAN: the light
-/// returns to the last plain colour it had.
-pub(crate) fn restore(net: &dyn Network, ip: Ipv4Addr, put_back: bool, before: Option<GoveeState>, force_off: bool) {
+/// returns to the last plain colour it had. False when the light did not answer, so it may not have heard.
+pub(crate) fn restore(
+    net: &dyn Network,
+    ip: Ipv4Addr,
+    put_back: bool,
+    before: Option<GoveeState>,
+    force_off: bool,
+) -> bool {
     stream(net, ip, false);
     net.sleep(Duration::from_millis(800));
     if force_off {
-        set_power(net, ip, false);
-        return;
+        return set_power(net, ip, false);
     }
     let Some(before) = before.filter(|_| put_back) else {
-        return;
+        return true;
     };
     let settle = Duration::from_millis(300);
     turn(net, ip, true);
@@ -204,8 +210,10 @@ pub(crate) fn restore(net: &dyn Network, ip: Ipv4Addr, put_back: bool, before: O
         net.sleep(settle);
     }
     if !before.on {
-        set_power(net, ip, false);
+        return set_power(net, ip, false);
     }
+    // nothing sent above is answered: ask the light whether it is there to have heard it
+    status(net, ip).is_some()
 }
 
 fn text(data: &Value, key: &str) -> String {

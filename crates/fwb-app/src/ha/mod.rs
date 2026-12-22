@@ -65,6 +65,9 @@ fn send_from(
     (sent < number).then_some(sent)
 }
 
+/// How long after a client could not be started the next try comes.
+const RETRY_START_MS: u32 = 30_000;
+
 /// Statistics only the platform can measure.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BoardStats {
@@ -126,6 +129,8 @@ pub struct HomeAssistant {
     ambient: Option<[u8; 3]>,
     /// The next announcement to send, while they are going out.
     announcing: Option<usize>,
+    /// When the client could not be started (a name not looked up yet, say): it is tried again.
+    failed_ms: Option<u32>,
 }
 
 impl HomeAssistant {
@@ -170,6 +175,7 @@ impl HomeAssistant {
 
     fn start<S: Store>(&mut self, around: &Around<'_, S>, mqtt: &dyn Mqtt) {
         self.stop();
+        self.failed_ms = None;
         let settings = &around.app.live().mqtt;
         self.base = base_topic(&settings.base, &around.device.id);
         settings.discovery.clone_into(&mut self.discovery);
@@ -191,6 +197,7 @@ impl HomeAssistant {
         self.session = mqtt.open(options);
         if self.session.is_none() {
             "Could not start the MQTT client".clone_into(&mut self.error);
+            self.failed_ms = Some(around.now());
         }
     }
 
@@ -330,7 +337,10 @@ impl HomeAssistant {
     #[must_use]
     pub fn step<S: Store>(&mut self, around: &mut Around<'_, S>, mqtt: &dyn Mqtt) -> After {
         let generation = around.app.mqtt_generation();
-        if self.generation != Some(generation) {
+        let again = self
+            .failed_ms
+            .is_some_and(|at| around.now().wrapping_sub(at) >= RETRY_START_MS);
+        if again || self.generation != Some(generation) {
             self.generation = Some(generation);
             self.start(around, mqtt);
         }
@@ -396,6 +406,57 @@ mod tests {
         fn backlog(&self) -> usize {
             self.held
         }
+    }
+
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    /// Fails to start the first time, as when the broker's name cannot be looked up yet.
+    struct SlowName(AtomicU32);
+
+    impl Mqtt for SlowName {
+        fn open(&self, _: MqttOptions) -> Option<Box<dyn MqttSession>> {
+            (self.0.fetch_add(1, Ordering::SeqCst) > 0).then(|| Box::new(Slow::default()) as Box<dyn MqttSession>)
+        }
+    }
+
+    #[test]
+    fn a_client_that_could_not_start_is_tried_again() {
+        let mut app = App::new(crate::store::MemoryStore::default());
+        app.save_from_page(
+            &serde_json::json!({ "mqtt": { "enabled": true, "host": "broker.lan" } }),
+            0,
+        )
+        .unwrap();
+        let relay = Mutex::new(Relay::new(app.relay_config()));
+        let device = Device {
+            version: String::new(),
+            id: "000000000000".to_owned(),
+            access_point: false,
+            ssid: String::new(),
+            ip: std::net::Ipv4Addr::LOCALHOST,
+            rssi: 0,
+            channel: 0,
+            heap: [0; 3],
+            stack_free: 0,
+            reset_code: 0,
+            uptime_s: 0,
+            mqtt_connected: false,
+            mqtt_error: String::new(),
+        };
+        let mqtt = SlowName(AtomicU32::new(0));
+        let mut home = HomeAssistant::new();
+        for (now_ms, tries) in [(0, 1), (29_000, 1), (30_000, 2), (90_000, 2)] {
+            let mut around = Around {
+                app: &mut app,
+                relay: &relay,
+                device: &device,
+                stats: BoardStats::default(),
+                now_ms,
+            };
+            let _ = home.step(&mut around, &mqtt);
+            assert_eq!(mqtt.0.load(Ordering::SeqCst), tries, "at {now_ms} ms");
+        }
+        assert_eq!(home.error(), "");
     }
 
     #[test]

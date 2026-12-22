@@ -69,7 +69,7 @@ pub struct Source<'a> {
 }
 
 /// Name endings that only a home network hands out.
-const LOCAL_ENDINGS: [&str; 7] = [
+const LOCAL_ENDINGS: [&str; 10] = [
     ".local",
     ".lan",
     ".home",
@@ -77,6 +77,10 @@ const LOCAL_ENDINGS: [&str; 7] = [
     ".internal",
     ".localdomain",
     ".fritz.box",
+    // handed out by some providers' routers
+    ".attlocal.net",
+    ".mynetworksettings.com",
+    ".speedport.ip",
 ];
 
 /// An IP address, a bare name or a home network's name: none of which a site on the internet can use. So a page of its

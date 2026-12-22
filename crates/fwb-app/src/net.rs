@@ -1,6 +1,7 @@
 //! What the relay needs from the platform: sockets, a small HTTP client, name lookups and somewhere to keep a Govee
 //! light's state across restarts. The PC server and the firmware each provide these.
 
+use std::borrow::Cow;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::time::Duration;
 
@@ -10,6 +11,16 @@ pub trait Wire {
     fn send(&mut self, to: SocketAddrV4, data: &[u8]) -> bool;
     /// Microseconds since start (the clock of the relay's `Now`), for timing its work.
     fn micros(&self) -> u32;
+}
+
+/// The host to write into a URL. ESP-IDF's URL parser refuses an underscore, which names on a home network may well
+/// have, so such a name is looked up here and its address written instead. `None`: it could not be looked up.
+pub fn url_host(host: &str, resolve: impl FnOnce(&str) -> Option<Ipv4Addr>) -> Option<Cow<'_, str>> {
+    if host.contains('_') {
+        resolve(host).map(|address| Cow::Owned(address.to_string()))
+    } else {
+        Some(Cow::Borrowed(host))
+    }
 }
 
 /// How to reach an MQTT broker.
@@ -120,4 +131,22 @@ pub trait GoveeSessions: Send + Sync {
     fn save(&self, target: usize, host: &str, state: GoveeState);
     /// Forgets it.
     fn clear(&self, target: usize);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_the_url_parser_refuses_goes_in_as_its_address() {
+        let address = Ipv4Addr::new(192, 0, 2, 7);
+        let unasked = |_: &str| panic!("nothing to look up");
+        assert_eq!(
+            url_host("wled-shelf.local", unasked).as_deref(),
+            Some("wled-shelf.local")
+        );
+        let found = |name: &str| (name == "mqtt_broker.lan").then_some(address);
+        assert_eq!(url_host("mqtt_broker.lan", found).as_deref(), Some("192.0.2.7"));
+        assert_eq!(url_host("gone_away.lan", found), None);
+    }
 }

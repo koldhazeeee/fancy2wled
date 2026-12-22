@@ -6,6 +6,7 @@ use std::sync::Arc;
 use esp_idf_svc::http::Method;
 use esp_idf_svc::http::server::{Configuration, EspHttpConnection, EspHttpServer, Request};
 use esp_idf_svc::io::{EspIOError, Write};
+use esp_idf_svc::sys;
 use fwb_app::api::{self, After, Body, Response, Server, Source};
 
 use crate::{Board, Res, lock};
@@ -32,8 +33,19 @@ struct Incoming<'a, 'b, 'c>(&'a mut Request<&'b mut EspHttpConnection<'c>>);
 
 impl Read for Incoming<'_, '_, '_> {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        self.0.read(buffer).map_err(std::io::Error::other)
+        self.0.read(buffer).map_err(|error| {
+            if timed_out(error) {
+                std::io::ErrorKind::TimedOut.into() // the upload waits and tries again
+            } else {
+                std::io::Error::other(error)
+            }
+        })
     }
+}
+
+/// Nothing arrived within the server's own few seconds; more may still come.
+fn timed_out(error: EspIOError) -> bool {
+    error.0.code() == sys::HTTPD_SOCK_ERR_TIMEOUT
 }
 
 const fn reason(status: u16) -> &'static str {
@@ -106,12 +118,17 @@ fn handle(
         // a larger body is refused by the API; this much is enough to tell
         let wanted = length.min(api::MAX_BODY + 1);
         let mut buffer = [0; 512];
+        let mut stalls = 0;
         while body.len() < wanted {
-            let n = request.read(&mut buffer)?;
-            if n == 0 {
-                break;
+            match request.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(n) => {
+                    body.extend_from_slice(buffer.get(..n).unwrap_or_default());
+                    stalls = 0;
+                }
+                Err(error) if timed_out(error) && stalls < 10 => stalls += 1,
+                Err(error) => return Err(error),
             }
-            body.extend_from_slice(buffer.get(..n).unwrap_or_default());
         }
     }
 

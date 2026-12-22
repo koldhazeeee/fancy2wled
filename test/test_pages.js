@@ -130,6 +130,11 @@ async function cdp(wsUrl) {
       await p.send('Emulation.clearDeviceMetricsOverride'); await sleep(300);
       check('nav: on a phone no view is taller than about three screens', tall.length === 0, tall.join(', '));
       await go('status');
+      // a request the relay turns away: the page passes on the reason instead of saying it cannot be reached
+      dev.state.refuse = 'Refused: open the relay by its IP address.'; await sleep(3200);
+      const pillText = await ev("document.getElementById('pWifi').textContent");
+      check('refused: the page shows what the relay says', pillText === dev.state.refuse, pillText);
+      dev.state.refuse = '';
       // setup mode: a board that has not joined a network shows the Wi-Fi form and no bar
       dev.state.apMode = true; await sleep(3200);
       check('nav: in setup mode the bar is hidden and the Wi-Fi form is shown on Status', !(await shown('#nav')) && (await shown('#wifiCard')) && !(await shown('#main')) && JSON.stringify(await panesOn()) === '["status"]');

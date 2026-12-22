@@ -6,7 +6,7 @@ use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use super::Relay;
-use super::target::Snapshot;
+use super::target::{Owed, Snapshot};
 use crate::govee;
 use crate::net::{GoveeSessions, GoveeState, Network};
 use crate::settings::TargetKind;
@@ -83,6 +83,8 @@ pub struct Job {
     /// The last address known.
     previous: Option<Ipv4Addr>,
     before: Option<Snapshot>,
+    /// The last hand-back did not get through: `before` still stands.
+    owed: bool,
 }
 
 #[derive(Debug)]
@@ -95,7 +97,12 @@ enum Outcome {
         keep: bool,
         share: Option<usize>,
     },
-    Restored,
+    Restored {
+        restore: bool,
+        force_off: bool,
+        /// Whether the light got it; `None` when nothing was owed to it.
+        through: Option<bool>,
+    },
     GoveePrepared {
         literal: bool,
         segments: i32,
@@ -162,6 +169,29 @@ fn prepare_wled(net: &dyn Network, host: &str, turn_on: bool, brightness: i32) -
     Ok(info)
 }
 
+/// Hands a WLED back. Whether it got there, when a stream's state was owed to it.
+fn restore_wled(
+    net: &dyn Network,
+    host: &str,
+    restore: bool,
+    force_off: bool,
+    values: Values,
+    remembered: Option<&Snapshot>,
+) -> Option<bool> {
+    match values {
+        // the finder's own hand-back: nothing of a stream's is owed
+        Values::Given(values) => {
+            wled::set_state(net, host, &restore_body(restore, force_off, values));
+            None
+        }
+        Values::Remembered => {
+            let before = remembered.map(|b| (b.on, b.brightness));
+            let sent = wled::set_state(net, host, &restore_body(restore, force_off, before));
+            (restore || force_off).then_some(sent)
+        }
+    }
+}
+
 impl Job {
     /// Does the work; takes as long as the network does. A Govee light's record is written and removed here.
     #[must_use]
@@ -201,12 +231,11 @@ impl Job {
             } => {
                 let (used, looked_up) = address(net, &self, false);
                 found = looked_up;
-                let before = match values {
-                    Values::Given(values) => values,
-                    Values::Remembered => self.before.as_ref().map(|b| (b.on, b.brightness)),
-                };
-                wled::set_state(net, &used, &restore_body(restore, force_off, before));
-                Outcome::Restored
+                Outcome::Restored {
+                    restore,
+                    force_off,
+                    through: restore_wled(net, &used, restore, force_off, values, self.before.as_ref()),
+                }
             }
             Kind::PrepareGovee {
                 turn_on,
@@ -216,7 +245,7 @@ impl Job {
                 keep,
             } => {
                 // after "TV off" the light reads as off: the record from before stays
-                let record = restore && !(keep && self.before.is_some());
+                let record = restore && !((keep || self.owed) && self.before.is_some());
                 let remember = |state| {
                     if record {
                         sessions.save(target, &host, state);
@@ -229,17 +258,20 @@ impl Job {
                     before: literal.and_then(|ip| govee::prepare(net, ip, turn_on, brightness, remember)),
                 }
             }
-            Kind::RestoreGovee { restore, force_off } => {
-                if let Some(ip) = literal {
+            Kind::RestoreGovee { restore, force_off } => Outcome::Restored {
+                restore,
+                force_off,
+                through: literal.and_then(|ip| {
                     let before = self.before.as_ref().map(Snapshot::govee);
-                    govee::restore(net, ip, restore, before, force_off);
-                    // switched off for the TV: the original state is still the one to hand back later
-                    if !force_off {
+                    let through = govee::restore(net, ip, restore, before, force_off);
+                    // switched off for the TV: the original state is still the one to hand back later. And a light
+                    // that did not hear keeps its record, for the next try or the next start of the board.
+                    if through && !force_off {
                         sessions.clear(target);
                     }
-                }
-                Outcome::Restored
-            }
+                    (restore || force_off).then_some(through)
+                }),
+            },
             Kind::ProbeWled { read_rate } => {
                 let (used, looked_up) = address(net, &self, false);
                 found = looked_up;
@@ -295,11 +327,13 @@ impl Relay {
         let previous = state.filter(|_| current).and_then(|t| t.ip);
         let fresh = previous.filter(|_| state.is_some_and(|t| now_ms.wrapping_sub(t.resolved_ms) < RESOLVE_EVERY_MS));
         let before = state.and_then(|t| t.before.clone()).filter(|b| b.host == request.host);
+        let owed = state.is_some_and(|t| t.owed.is_some());
         Some(Job {
             request,
             fresh,
             previous,
             before,
+            owed,
         })
     }
 
@@ -328,7 +362,21 @@ impl Relay {
         match outcome {
             Outcome::Resolved { info } => self.resolved(target, current, info),
             Outcome::Prepared { info, keep, share } => self.prepared(target, &host, info, keep, share),
-            Outcome::Restored => {}
+            Outcome::Restored {
+                restore,
+                force_off,
+                through,
+            } => {
+                if let (Some(through), Some(t)) = (through, self.targets.get_mut(target).filter(|t| t.host == host)) {
+                    let tries = t.owed.map_or(1, |o| o.tries.saturating_add(1));
+                    t.owed = (!through).then_some(Owed {
+                        restore,
+                        force_off,
+                        tries,
+                        at_ms: now_ms,
+                    });
+                }
+            }
             Outcome::GoveePrepared {
                 literal,
                 segments,
@@ -397,7 +445,8 @@ impl Relay {
             return;
         };
         // after "TV off" the WLED reads as off: what to hand back is the state kept from before
-        if keep && t.before.as_ref().is_some_and(|b| b.host == host) {
+        // (and while a hand-back is owed, what it reads is still the stream's doing)
+        if (keep || t.owed.is_some()) && t.before.as_ref().is_some_and(|b| b.host == host) {
             return;
         }
         t.before = match shared {
@@ -434,7 +483,7 @@ impl Relay {
         let Some(state) = before else {
             return;
         };
-        if keep && t.before.as_ref().is_some_and(|b| b.host == host) {
+        if (keep || t.owed.is_some()) && t.before.as_ref().is_some_and(|b| b.host == host) {
             return;
         }
         t.before = Some(Snapshot {

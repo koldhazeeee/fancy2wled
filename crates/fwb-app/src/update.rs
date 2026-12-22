@@ -62,16 +62,22 @@ fn refuse<T>(status: u16, message: impl Into<String>) -> Result<T, Refusal> {
     Err((status, message.into()))
 }
 
+/// How many times in a row the body may not arrive in time before the upload is given up, as the C++ firmware did:
+/// each wait is the web server's own few seconds.
+const PATIENCE: u32 = 10;
+
 /// Some of the body; an early end is an interrupted upload.
 fn receive(body: &mut dyn Read, buffer: &mut [u8]) -> Result<usize, Refusal> {
-    match body.read(buffer) {
-        Ok(0) => refuse(400, "The upload was interrupted. Nothing was changed."),
-        Ok(length) => Ok(length),
-        Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {
-            refuse(408, "The upload stalled. Nothing was changed.")
+    let interrupted = || refuse(400, "The upload was interrupted. Nothing was changed.");
+    for _ in 0..=PATIENCE {
+        match body.read(buffer) {
+            Ok(0) => return interrupted(),
+            Ok(length) => return Ok(length),
+            Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {}
+            Err(_) => return interrupted(),
         }
-        Err(_) => refuse(400, "The upload was interrupted. Nothing was changed."),
     }
+    refuse(408, "The upload stalled. Nothing was changed.")
 }
 
 impl<S: Store> Server<'_, S> {
