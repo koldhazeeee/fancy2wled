@@ -40,8 +40,13 @@ pub(crate) struct Board {
 }
 
 impl Board {
-    pub(crate) fn connect(host: &str) -> Res<Self> {
-        let ip = (host, 80_u16)
+    /// `address` is a name or address, with `:port` when the relay is not on port 80 (the PC server).
+    pub(crate) fn connect(address: &str) -> Res<Self> {
+        let (host, port) = match address.rsplit_once(':') {
+            Some((host, port)) => (host, port.parse::<u16>()?),
+            None => (address, 80),
+        };
+        let ip = (host, port)
             .to_socket_addrs()?
             .find_map(|a| match a {
                 SocketAddr::V4(v4) => Some(*v4.ip()),
@@ -49,7 +54,7 @@ impl Board {
             })
             .ok_or("the board's name has no IPv4 address")?;
         let probe = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
-        probe.connect((ip, 80))?;
+        probe.connect((ip, port))?;
         let SocketAddr::V4(own) = probe.local_addr()? else {
             return Err("no IPv4 address towards the board".into());
         };
@@ -60,7 +65,11 @@ impl Board {
             .build();
         Ok(Self {
             agent: config.into(),
-            base: format!("http://{ip}"),
+            base: if port == 80 {
+                format!("http://{ip}")
+            } else {
+                format!("http://{ip}:{port}")
+            },
             ip,
             own_ip: *own.ip(),
         })

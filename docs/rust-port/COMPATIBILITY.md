@@ -79,6 +79,16 @@ POSTs must be `application/json`. The page password travels in `X-Fwb-Password` 
 
 The export file stays `"format": "fancy2wled-config"`, version 2; versions 1 and 2 import, with their tables.
 
+Numbers are printed as the C++ firmware printed them: at most seven significant digits, whole numbers without a
+fraction.
+
+## Deliberate differences
+
+- A save made while a live preview is on writes only what the save asks for; the rest stays a preview. The C++
+  firmware saved the whole preview with it.
+- Two messages no longer mention the phone calibration: `There is no calibrated layout for this target.` and
+  `The calibrated layout is for N LEDs. Change the count back.`
+
 ## Home Assistant
 
 Same base topic (`fancy2wled/<last 4 of the id, lower case>` unless set), state JSON, command topics, discovery topics and

@@ -72,10 +72,23 @@ passes (a test fails if a new kind appears without one), and the whole per-strip
 C++ core on 480 recorded ticks (`test/golden_tick.txt`, made by `tools/gen_tick_vectors.cpp`). The maths is still in
 floating point, as in C++: speed is stage 9's job, measured on the board.
 
+## Stage 5 results
+
+`fwb-app` holds the settings, their checks and the web API's settings routes; `fwb-host` serves it on a PC:
+
+```text
+cargo run -p fwb-host
+cargo run -p fwb-e2e -- 127.0.0.1:8080 --no-lights --only config --only persist
+```
+
+All 80 checks of those two sections pass. A real board's stored settings (179 keys, none of an unexpected type), loaded
+into the PC server, give the same configuration as the C++ firmware gave for that board (291 values) and the same export
+apart from the firmware version. The firmware does not use `fwb-app` yet: that is stage 8.
+
 ## Found while testing the C++ firmware
 
 - A normal save made while the setup page's live preview is on (*Pause*, *Save and connect* for MQTT) saves the preview
-  too. Home Assistant and the button do not. To decide before stage 5: copy that, or save only what was asked.
+  too. Home Assistant and the button do not. Decided: the Rust firmware saves only what was asked (stage 5).
 - After many restarts while streaming, the board's remembered state of a Govee light was the stream's own (on, full)
   instead of what the light was before, so it stayed on when streaming stopped. The cause is not established; stage 6
   should make the record survive a restart at any moment.
@@ -97,7 +110,7 @@ red/blue markers never used the camera and stay.
 | 2 | End-to-end test, run against the **C++** firmware | every row of [FEATURES.md](FEATURES.md) passes, or is a written manual step | done |
 | 3 | Smallest Rust firmware on the board: joins Wi-Fi from the stored settings, answers `/api/status` | uploaded through the C++ setup page, then C++ uploaded back through it; settings unchanged | done |
 | 4 | Core: layouts, colour pipeline, timing stages, helpers | every golden vector kind passes | done |
-| 5 | Settings: model, flash keys, validation, config, export and import | the configuration tests pass on the PC | |
+| 5 | Settings: model, flash keys, validation, config, export and import | the configuration tests pass on the PC | done |
 | 6 | Relay: WLED and Govee outputs, TV off, fades, test pattern, markers, finder | the relay tests pass on the PC | |
 | 7 | Web API, setup page without phone calibration, MQTT and Home Assistant | the whole end-to-end test passes on the PC | |
 | 8 | Firmware: setup access point, mDNS, LED, button, updates | the whole end-to-end test passes on the board | |

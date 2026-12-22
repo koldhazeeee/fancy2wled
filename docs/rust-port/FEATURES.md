@@ -15,6 +15,8 @@ lights stop following the TV, Home Assistant loses the board for part of it, and
 cargo run -p fwb-e2e -- <board address>              # everything
 cargo run -p fwb-e2e -- <board address> --no-flash   # only what writes nothing to the board's flash
 cargo run -p fwb-e2e -- <board address> restore      # put the settings back after an interrupted run
+cargo run -p fwb-host                                # the Rust settings and web API on this PC, then:
+cargo run -p fwb-e2e -- 127.0.0.1:8080 --no-lights --only config --only persist
 ```
 
 `--record` saves the exact LED data of the still-picture tests to `crates/fwb-e2e/snapshots/output.json`; record it
@@ -62,9 +64,9 @@ the run is kept in `target/e2e/`.
 | **Web** | | | | |
 | 29 | Setup page and stylesheet, compression, ETag, 304 | auto | pass | |
 | 30 | Status, Home Assistant summary, zones, live lights | auto | pass | |
-| 31 | Settings: save, live preview, revert, validation errors | auto | pass | |
-| 32 | Export (with and without secrets) and import versions 1 and 2 | auto | pass | |
-| 33 | Page password, lockout, JSON-only POSTs | auto | pass | |
+| 31 | Settings: save, live preview, revert, validation errors | auto | pass | pass on the PC |
+| 32 | Export (with and without secrets) and import versions 1 and 2 | auto | pass | pass on the PC |
+| 33 | Page password, lockout, JSON-only POSTs | auto | pass | pass on the PC |
 | 34 | WLED discovery and check | auto | pass | |
 | **Home Assistant** | | | | |
 | 35 | Discovery, state, availability, every command topic | auto | pass | |

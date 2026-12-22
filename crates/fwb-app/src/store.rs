@@ -59,7 +59,7 @@ impl Stored {
             Self::I32(v) => json!({ "i32": v }),
             Self::Bool(v) => json!({ "bool": v }),
             Self::Text(v) => json!({ "str": v }),
-            Self::F32(v) => json!({ "f32": crate::json::number(*v) }),
+            Self::F32(v) => json!({ "f32": f64::from(*v) }), // exact, not as the web API shows it
             Self::Blob(v) => json!({ "blob": crate::json::hex(v) }),
         }
     }

@@ -39,6 +39,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "fwb-host"
+version = "0.6.0-dev"
+dependencies = [
+ "fwb-app",
+ "serde_json",
+]
+
+[[package]]
 name = "http"
 version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

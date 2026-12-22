@@ -18,7 +18,34 @@ pub(crate) fn run(context: &mut Context) -> Res<()> {
     export_import(context)?;
     targets(context)?;
     calibration(context)?;
+    save_keeps_the_preview_apart(context)?;
     page_password(context)
+}
+
+/// A save made while a preview is open writes what it asks for and nothing else. The C++ firmware saved the preview
+/// too, so this is only asked of later versions.
+fn save_keeps_the_preview_apart(context: &mut Context) -> Res<()> {
+    let version = context.board.status()?["ver"].as_str().unwrap_or_default().to_owned();
+    if version.starts_with("0.5") {
+        println!("  the C++ firmware saves the preview along with a save: not checked");
+        return Ok(());
+    }
+    let config = context.board.config()?;
+    let before = config["look"]["vibrance"].clone();
+    let other = if before == 33 { 34 } else { 33 };
+    context.board.preview(&json!({ "look": { "vibrance": other } }))?;
+    let enabled = &config["relay"]["enabled"];
+    context
+        .board
+        .post_ok("/api/config", &json!({ "relay": { "enabled": enabled } }))?;
+    let shown = context.board.config()?["look"]["vibrance"].clone();
+    context
+        .report
+        .check(31, "a save leaves the preview shown", shown == other, &shown);
+    context.board.revert()?;
+    let kept = context.board.config()?["look"]["vibrance"].clone();
+    context.report.check(31, "and does not save it", kept == before, &kept);
+    Ok(())
 }
 
 fn export(context: &Context, secrets: bool) -> Res<Value> {
@@ -179,7 +206,28 @@ fn calibration(context: &mut Context) -> Res<()> {
         .is_some_and(|t| t.iter().any(|t| t["hex"] == hex.as_str()));
     context.report.check(16, "and is exported again", kept, "table missing");
 
-    // preview only this target, so the other lights are left alone while it runs
+    if context.lights {
+        follows_the_calibration(context, index)?;
+    }
+
+    context
+        .board
+        .post_ok("/api/targets", &json!({ "action": "remove", "index": index }))?;
+    let reply = context.board.post(
+        "/api/config",
+        &json!({ "preview": true, "layout": { "type": "table" }, "target": 1,
+                                                          "wled": { "count": 999 } }),
+    )?;
+    let ok = reply.status == 400;
+    context
+        .report
+        .check(16, "no table for a changed count", ok, reply.error());
+    context.board.revert()?;
+    Ok(())
+}
+
+/// Previews only the target with the calibration, so the other lights are left alone while it runs.
+fn follows_the_calibration(context: &mut Context, index: usize) -> Res<()> {
     let ip = context.board.own_ip;
     let mut preview = crate::neutral(ip);
     let mut targets: Vec<Value> = (0..index).map(|_| json!({ "enabled": false })).collect();
@@ -202,22 +250,7 @@ fn calibration(context: &mut Context) -> Res<()> {
         format!("{} bytes", frame.len()),
     );
     context.sync_box.silence();
-    context.board.revert()?;
-
-    context
-        .board
-        .post_ok("/api/targets", &json!({ "action": "remove", "index": index }))?;
-    let reply = context.board.post(
-        "/api/config",
-        &json!({ "preview": true, "layout": { "type": "table" }, "target": 1,
-                                                          "wled": { "count": 999 } }),
-    )?;
-    let ok = reply.status == 400;
-    context
-        .report
-        .check(16, "no table for a changed count", ok, reply.error());
-    context.board.revert()?;
-    Ok(())
+    context.board.revert()
 }
 
 fn page_password(context: &mut Context) -> Res<()> {

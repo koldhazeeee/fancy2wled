@@ -3,13 +3,29 @@
 
 use serde_json::{Number, Value};
 
-/// A float as the C++ firmware printed it.
+/// A float as the C++ firmware printed it: `ArduinoJson` shows one with at most seven significant digits (six decimals
+/// below ten, five below a hundred), so a stored 1.3000001 reads 1.3.
 pub(crate) fn number(x: f32) -> Value {
     if !x.is_finite() {
         return Value::Null;
     }
-    // the shortest decimal that gives this f32 back, so 0.6 is written 0.6 and not 0.600000024
-    let text = format!("{x}");
+    let magnitude = f64::from(x).abs();
+    let mut whole = magnitude.trunc();
+    let mut places = 6;
+    let mut left = whole;
+    while left >= 10.0 && places > 0 {
+        left /= 10.0;
+        places -= 1;
+    }
+    let scale = 10_f64.powi(places);
+    // half rounds away from zero
+    let mut part = ((magnitude - whole) * scale).round();
+    if part >= scale {
+        whole += 1.0;
+        part = 0.0;
+    }
+    let rounded = (whole * scale + part) / scale;
+    let text = format!("{}", if x < 0.0 { -rounded } else { rounded });
     if let Ok(whole) = text.parse::<i64>() {
         return Value::from(whole);
     }
@@ -109,6 +125,9 @@ mod tests {
             (0.5, "0.5"),
             (-20.0, "-20"),
             (15.3, "15.3"),
+            (1.300_000_1, "1.3"),
+            (0.999_999_94, "1"),
+            (-0.0, "0"),
         ] {
             assert_eq!(number(x).to_string(), want);
         }
