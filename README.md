@@ -30,8 +30,8 @@ your lights and no PC has to stay on.
   *Only accept this box*, locks it to the box's address; if the box later gets a new address the page tells you and offers to follow it.
 * **Knows why it restarted**: the setup page and the diagnostics file say whether the board last started from power, a restart, a crash, a watchdog or a brownout.
 * **Govee lights too**: a target can be a Govee light on your network (LAN control), followed per segment like a WLED strip ([docs/GOVEE.md](docs/GOVEE.md)).
-* **Updates over Wi-Fi**: after the first USB flash, upload `firmware.bin` on the setup page or push it with PlatformIO. Off until you set an update password;
-  a new firmware that fails to start is undone by the board itself ([docs/OTA.md](docs/OTA.md)).
+* **Updates over Wi-Fi**: after the first USB install, upload the new firmware file on the setup page. Off until you set an update password;
+  a new firmware that fails to start is undone by the board itself ([Updating](#updating)).
 * **Follows the TV's power**: the Sync Box sends no TV-off signal, but its picture goes completely black when the TV is switched off (including by CEC). After
   a delay you choose (15 s by default) the WLEDs are handed back to how they were, or switched off, and they return with the first colour. Home Assistant gets a *TV on* sensor.
 * **Find your LEDs by sight**: a block of lit LEDs you slide along the strip, and red / blue markers that show where the run and the TV
@@ -40,7 +40,7 @@ your lights and no PC has to stay on.
   *Speed of Diffusion* to 100 %, or tell the relay its speed and use the **reaction boost**) so the lights are not a fraction of a second behind ([why the lights lag](docs/LATENCY.md)).
 * **Tells you when the box changes**: if a Sync Box firmware update changes what it broadcasts, the relay says so (setup page, red LED, Home Assistant) and
   can give you a diagnostics file, instead of just looking like a switched-off box ([docs/RESILIENCE.md](docs/RESILIENCE.md)).
-* *Optional:* **auto-calibration with your phone's camera** (a separate build, `atoms3-phonecal`; see [docs/CALIBRATION.md](docs/CALIBRATION.md)).
+* **Written in Rust** (from 0.6.0). A board running the earlier C++ firmware updates from its setup page and keeps its settings.
 
 ## Screenshots
 
@@ -77,7 +77,7 @@ Developed and tested on this hardware. Reports that something else works (or doe
 | | |
 |---|---|
 | Sync Box | FancyLEDs "3 Port 2.1 Fancy Sync Box" (**FSB3P2.1**), firmware main 3.1.0. Other models or firmware may send something different |
-| Board | **M5Stack AtomS3 Lite** (ESP32-S3). Any ESP32-S3 should work with changes to `platformio.ini` and the LED and button pins |
+| Board | **M5Stack AtomS3 Lite** (ESP32-S3, 8 MB flash). Another ESP32-S3 board with 8 MB would need its LED and button pins changed in the source; none has been tried |
 | WLED | strips of 210 and 266 LEDs, streamed over DDP (realtime UDP, switched on in WLED by default) |
 | Govee lights | **H61C3** (RGBIC neon rope, 42 segments) and **H61B5** (RGBIC strip, 50 segments), over the LAN API ([docs/GOVEE.md](docs/GOVEE.md)) |
 | Setup page | the automated tests run it in headless Edge and Chrome; phone browsers are not part of the automated tests |
@@ -86,16 +86,17 @@ Developed and tested on this hardware. Reports that something else works (or doe
 
 * A **Sync Box** (powered and set to its normal screen-sync mode) and a **WLED** device with LEDs, on the **same network**
   (same Wi-Fi, same subnet/VLAN as the box: it talks by broadcast).
-* An **M5Stack AtomS3 Lite** (any ESP32-S3 works with small changes to `platformio.ini` and the LED/button pins).
-* A computer with [PlatformIO](https://platformio.org/) once, to put the firmware on the board.
+* An **M5Stack AtomS3 Lite** and a USB-C cable.
+* A computer with [espflash](https://github.com/esp-rs/espflash/releases) once, to put the firmware on the board.
 
 ## Quick start
 
-1. **Flash.** Plug the AtomS3 Lite into USB and run
+1. **Install.** From this repository's [Releases page](https://github.com/koldhazeeee/fancy2wled/releases) download
+   `fancy2wled-atoms3-<version>-install.bin`, plug the AtomS3 Lite into USB and run (with the version filled in):
    ```
-   pio run -e atoms3 -t upload
+   espflash write-bin 0x0 fancy2wled-atoms3-<version>-install.bin
    ```
-   (or `python -m platformio run -e atoms3 -t upload`).
+   **This erases every setting on the board**, so it is for a new board only. A board that is already set up is [updated](#updating) instead.
 2. **Join its Wi-Fi.** The LED blinks purple. On your phone connect to **`Fancy2WLED-Setup`**; the setup page opens by
    itself (otherwise browse to `http://192.168.5.5`). Choose your Wi-Fi, enter the password. The board restarts and joins it.
 3. **Open the setup page.** From any device on that network: **`http://fancy2wled.local`** (or the IP your router shows).
@@ -114,7 +115,6 @@ Developed and tested on this hardware. Reports that something else works (or doe
 6. **Check it:** press **Start rainbow test**: red shows at the TV's left edge through to violet at its right edge on the target you are
    editing, and every change (the +1/+10 buttons, *slide the TV part along the run*, LED numbers, where the LEDs are, look) updates
    live without being saved. Press **Save** when it looks right (stopping the test without saving discards the changes).
-   (A build with the phone-camera calibration also offers **Auto-calibrate with my phone**: `pio run -e atoms3-phonecal -t upload`.)
 7. **Lock it to your Sync Box.** In the status card at the top press **Only accept this box**. Without it any device on your network can send the relay colours (the frame
    format is public). If your router later gives the box a new address, the page says so and offers to follow it; a fixed address for the box in your router avoids that.
    And never expose the relay to the internet: see [SECURITY.md](SECURITY.md).
@@ -131,11 +131,26 @@ The LED turns **green** while it is relaying. That is it: your WLED now follows 
 | yellow | WLED not set up yet |
 | violet | sync paused (button, setup page or Home Assistant) |
 | green | relaying |
-| white | calibrating / showing the test pattern |
+| white | finding LEDs, showing markers or the test pattern |
 | red, blinking | the Sync Box is sending, but its frames cannot be read |
 
 The board's button: **tap it** to turn the sync on / off (the LED flashes green for on, violet for off; paused shows steady violet).
 **Hold it for 8 seconds** to factory-reset the board (Wi-Fi and settings; the LED blinks red after 3 s, and letting go before 8 s cancels).
+
+## Updating
+
+On the setup page, **Device** tab, *Firmware updates*: set an **update password** if you have not (8 to 64 characters), tick *Allow firmware updates over
+Wi-Fi*, choose `fancy2wled-atoms3-<version>.bin` from the [Releases page](https://github.com/koldhazeeee/fancy2wled/releases) (**not** the `-install.bin`
+one) and press **Update firmware**. Your settings are kept. A new firmware has to run for 45 seconds before the board keeps it; if it restarts before that,
+the previous one comes back by itself. `SHA256SUMS.txt` on the release has the checksums.
+
+**Coming from 0.5.4 or earlier (the C++ firmware):** update the same way. Three things change:
+
+* **The phone-camera calibration is gone.** A layout you already calibrated is kept and keeps working, but it cannot be measured again.
+* **PlatformIO no longer builds or pushes the firmware** (`pio run -e atoms3-ota` stops working). Update from the setup page.
+* **Scripts that search for lights or ask a device something** must send the header `X-Fwb-Page: 1` (see [Security](#security)).
+
+To go back, upload the 0.5.4 file the same way.
 
 ## Home Assistant
 
@@ -146,8 +161,8 @@ a light (on/off and brightness) for each target, and rainbow-test / restart butt
 
 ## Back up, or move to another board
 
-At the bottom of the setup page, **Export config** downloads `fancy2wled-config.json` with all your targets (WLED addresses, runs, layouts, any phone
-calibration), Look settings and MQTT settings. To move to a new ESP32: flash it, join its setup Wi-Fi and enter your Wi-Fi details as
+At the bottom of the setup page, **Export config** downloads `fancy2wled-config.json` with all your targets (WLED addresses, runs, layouts, any stored
+calibration), Look settings and MQTT settings. To move to a new board: install the firmware on it, join its setup Wi-Fi and enter your Wi-Fi details as
 usual, then open the setup page and press **Import config**. The page shows a summary and asks before it replaces anything.
 
 * The **Wi-Fi name and password are never in the file**, so it is safe to keep; a new board always joins Wi-Fi first.
@@ -188,23 +203,23 @@ known pictures to a box (a laptop's HDMI into its input) and records what it bro
 | What the lights show now | (Lights, Layout, under the picture map) not a setting: one strip per target with the colours it is showing at this moment, after every Look and per-target setting (blur, zone edges, vivid blending, the dark-scenes stage, fades), up to 120 colours wide (`GET /api/leds`), refreshed with the live colours. A target that is not being streamed to says so |
 | When the TV is off | what to do when the picture has been completely black for the chosen number of seconds (3-600, default 15): **hand the WLEDs back** as they were before sync started (default), **switch them off**, or do nothing (the *TV on* sensor still works). They return with the first frame that has any colour. A long black screen counts as "TV off" too, so raise the delay if that bothers you. Inferred from the picture, not a signal from the box: see [PROTOCOL.md](docs/PROTOCOL.md) |
 | Fade in and out | 0 = off (default) .. 2 s: before the lights are handed back (TV off, sync paused, the Sync Box gone quiet) they fade to black over this time, and when the picture comes back they fade in from black, instead of switching at once. Not when a firmware update starts |
-| Firmware updates | off until an **update password** (8-64 characters) is set; then tick *Allow firmware updates over Wi-Fi* and upload `firmware.bin` here, or run `pio run -e atoms3-ota -t upload` with `FANCY2WLED_OTA_PASSWORD` set. Changing the password needs the current one; a config file cannot set it. Details, safety rules and rollback: [docs/OTA.md](docs/OTA.md) |
+| Firmware updates | off until an **update password** (8-64 characters) is set; then tick *Allow firmware updates over Wi-Fi* and upload the new firmware file here ([Updating](#updating)). Changing the password needs the current one; a config file cannot set it |
 | Target type | **WLED** (a strip running WLED, streamed over DDP) or **Govee light** (LAN control; streamed per segment, 1-60 segments, addressed by IP; see [docs/GOVEE.md](docs/GOVEE.md)) |
-| Zone edges (per target) | **smooth** (0, the default for a WLED) blends neighbouring zones along the strip; **sharp** (100, the default for a Govee light) gives each zone its own block of LEDs with a hard edge, like the Sync Box's own strip, so unlike colours do not blend into grey or brown in between. In between squeezes the change into a narrower band. Not used for a phone-calibrated layout. The picture map shows the effect as you move the slider |
-| Blur along the strip (per target) | 0 = off (default) up to 20 LEDs: each LED along the picture part of the strip is averaged with its neighbours (three box averages, close to a Gaussian with sigma = half the setting), so blocks of one zone become a soft blob. With *Motion smoothing* it makes a moving object slide along the strip. Costs about 0.3 ms per 100 LEDs per frame |
+| Zone edges (per target) | **smooth** (0, the default for a WLED) blends neighbouring zones along the strip; **sharp** (100, the default for a Govee light) gives each zone its own block of LEDs with a hard edge, like the Sync Box's own strip, so unlike colours do not blend into grey or brown in between. In between squeezes the change into a narrower band. Not used for a calibrated layout. The picture map shows the effect as you move the slider |
+| Blur along the strip (per target) | 0 = off (default) up to 20 LEDs: each LED along the picture part of the strip is averaged with its neighbours (three box averages, close to a Gaussian with sigma = half the setting), so blocks of one zone become a soft blob. With *Motion smoothing* it makes a moving object slide along the strip. |
 | Vivid blending (per target) | blends neighbouring zones **along the colour wheel** (red, orange, yellow, green) instead of mixing them in RGB, which turns unlike colours into a dull grey or brown in between (red and green half and half is a dark yellow in RGB, a bright one when vivid). With smooth zone edges on a long strip every LED gets its own vivid colour. On by default for a Govee light, off for a WLED. Costs almost nothing (one colour conversion per LED per frame) |
 | Colour saturation (per target) | 50-200 %, on top of the shared Look saturation: for a light whose colours come out pale (a diffused neon rope, for example) without changing your other targets |
 | Targets | up to four runs of LEDs, each on a WLED of its own or sharing one. Each has a name, an on/off switch, its WLED, its run, where it is (which edge of the picture it follows) and a brightness trim. The Look settings below are shared |
-| Where the LEDs are | above the TV (uses the top row of the picture's colour map), below it (bottom row), left or right of it (that column), all the way around it, the phone-measured layout, or **one colour for the whole light** (a lamp or a bulb: the *average* of the picture weighed by the size of each zone's window, its *dominant* colour, its *ambient* tone without the highlights, or its *lightest* part, from the whole picture or one edge) |
+| Where the LEDs are | above the TV (uses the top row of the picture's colour map), below it (bottom row), left or right of it (that column), all the way around it, a stored calibration, or **one colour for the whole light** (a lamp or a bulb: the *average* of the picture weighed by the size of each zone's window, its *dominant* colour, its *ambient* tone without the highlights, or its *lightest* part, from the whole picture or one edge) |
 | First LED / length of the run | the part of the WLED strip that belongs to the TV lighting (the rest is left alone) |
 | The part that covers the TV | the strip's own LED numbers where the TV starts and ends along a straight run. Along it the colours follow the picture exactly; before and after it they fade smoothly |
 | Switch WLED on while relaying | WLED shows nothing while it is off |
 | Set WLED brightness | WLED's own master brightness (the relay's colours are scaled by it); -1 leaves it alone |
 | Put WLED back how it was | when the box goes quiet, restore WLED's previous on/off + brightness |
-| Layout | a straight line, around the TV, or (with the phone-calibration build) a table measured by the phone |
+| Layout | a straight line, around the TV, or a calibration stored by the earlier phone-camera feature |
 | How the lights move | (Look, Timing) not a setting of its own: picks one of three ways and shows only its sliders. *Follow the box* (Smoothing over time, Reaction boost), *Motion smoothing* (slide from picture to picture), *Adaptive* (calm when still, quick on big changes). It is worked out from the values below (Motion smoothing above 0, then Adaptive smoothing above 0, otherwise following the box) |
 | Colour temperature / vibrance | Shared, off by default. *Colour temperature* (-100 warm .. +50 cool) moves the white point between about 3250 K and 9200 K, without making any channel brighter (nothing clips). *Vibrance* (-100 .. 100) makes dull colours stronger (or weaker) and leaves strong ones nearly alone, keeping the brightness |
-| Blend in linear light (per target, experimental) | Off by default. Mixes neighbouring zones and the blur the way light adds up (gamma 2.2), so the LEDs between two colours keep their brightness instead of dipping (red next to green meets in a yellow of about 186 instead of 127). Not used with vivid blending. Costs about 0.5 microseconds per LED per output tick on the board (the colour work of two strips of 210 and 266 LEDs went from 241 to 483 microseconds a tick). Whether it looks better depends on the strip and the room: try it with *Preview on the lights* |
+| Blend in linear light (per target, experimental) | Off by default. Mixes neighbouring zones and the blur the way light adds up (gamma 2.2), so the LEDs between two colours keep their brightness instead of dipping (red next to green meets in a yellow of about 186 instead of 127). Not used with vivid blending. Whether it looks better depends on the strip and the room: try it with *Preview on the lights* |
 | White balance (per target) | Red, green and blue gains (50-150 %, default 100) for a light whose white looks bluer or redder than your others |
 | Box levels | **As sent** (default) copies the box. **Give the offset back** adds the 26-28 the box takes off every lit colour (it follows *Box speed*), so white is white again; what the box cut to black stays black, so a scene fading in from black starts at about 11 % (a *Black cut-off* of 2-4 hides that). **Stretch video** also expands limited-range video (16-235) to full, for a source that sends it |
 | Brightness / gamma / saturation | 1.0 = copy the box exactly. The box lowers every colour value by about 26-28, so white arrives as about 227 (209 for limited-range video); raise brightness if you want full white |
@@ -248,8 +263,13 @@ show. See [PROTOCOL.md](docs/PROTOCOL.md) and use the Look sliders to taste.
 **Box zones: Newer Sync Box** on the setup page (Status, next to *Mirror the picture left/right*). If left and right are swapped, tick *Mirror*. Keep the
 box's own *LED Strip Position* at whatever makes its own strip correct, and its *Aspect* on *Auto* (see [PROTOCOL.md](docs/PROTOCOL.md)).
 
-**The phone page says the connection is not private.** (Only in the `atoms3-phonecal` build.) Expected: the relay makes its own HTTPS certificate
-(browsers only allow camera access on HTTPS). Continue anyway; it never leaves your network.
+**The setup page says "Refused: open the relay by its IP address or fancy2wled.local".** The relay answers only under its own address or a home
+network name, so that another website cannot reach it through your browser. Use `http://fancy2wled.local` or the IP your router shows.
+
+**A new light or Wi-Fi search is refused right after an update.** Reload the setup page: a tab opened before the update is still the old page.
+
+**A Govee light stays off while the strips follow the picture.** The relay asks it to switch on, and checks for a few seconds after the start. If it is
+still off, its Wi-Fi is probably weak: pause and resume sync, and move it closer to an access point. See [docs/GOVEE.md](docs/GOVEE.md).
 
 **Setup page says "Wi-Fi can only be changed from the setup access point".** Hold the button for 8 seconds to reset, then
 join `Fancy2WLED-Setup` again.
@@ -262,62 +282,76 @@ password and file, the MQTT login (plain MQTT), the commands to WLED and Govee, 
 port to it, put it in a DMZ, or publish it with UPnP, a cloud tunnel or a public proxy. For access from outside the house use a VPN into your home network.
 
 * **Lock it to your Sync Box** (*Only accept this box* on the setup page): otherwise any device on the network can send it colours.
-* **Set a setup page password** (Device tab) if others share your network: every change then asks for it once per browser tab. It crosses the network in plain text, so it keeps people on your network from changing things, not from listening. Tools that change settings (`tools/output_fingerprint.py`, `tools/latency_test.py`, `bench/tick_stats.py`) send it from the environment variable `FANCY2WLED_PAGE_PASSWORD`.
+* **Set a setup page password** (Device tab) if others share your network: every change then asks for it once per browser tab. It crosses the network in plain text, so it keeps people on your network from changing things, not from listening. Tools that change settings (`tools/output_fingerprint.py`, `tools/latency_test.py`) send it from the environment variable `FANCY2WLED_PAGE_PASSWORD`.
 * **Keep over-the-air updates off** unless you are updating (they are off until you set an update password), and use a password you use nowhere else.
 * The setup access point is open while it is waiting for Wi-Fi details (it disappears once configured), so do the first setup yourself and quickly.
-* POST requests must be `application/json`, which stops other websites from changing settings through your browser.
+* Another website cannot use your browser to reach the relay: a change must be sent as `application/json` and come from the relay's own page, the relay
+  answers only under its IP address or a home network name, and the searches and questions to devices (`/api/wifi/scan`, `/api/wled/discover`,
+  `/api/wled/info`, `/api/govee/discover`, `/api/govee/info`) need the header `X-Fwb-Page`, which the setup page sends.
 
 The full list, what is in scope, and how to report a vulnerability privately: [SECURITY.md](SECURITY.md).
 
 ## Building and testing
 
+The firmware is Rust: the logic in `crates/` is built and tested on any computer, and only `firmware/` needs the board's own compiler.
+
 ```
-python test/run_core_tests.py     # C++ core vs golden vectors from the Python reference (needs g++/clang++ or `pip install ziglang`)
-node test/test_analysis.js        # calibration maths + a simulated phone camera (needs Node 18+)
-node test/test_pages.js           # loads the real web pages in headless Edge/Chrome against test/mock_device.js
-python test/test_capture_tools.py  # the capture / firmware-change tools
-python test/test_smoothness.py    # how smooth and quick the timing settings are on recordings of a real box (tools/smoothness.py; the table in docs/LATENCY.md)
-python test/test_soak_log.py      # the soak test's report (tools/soak_log.py; the soak itself runs against a real board)
-python test/test_check_size.py    # the firmware size check (CI fails an image above 90 % of its update slot: python tools/check_size.py <.bin files>)
-python test/test_sync_probe.py    # the Sync Box probe's analysis against a simulated box (and the page in a headless browser if Edge or Chrome is installed)
-node test/test_lint.js            # sources must be plain ASCII, LF, no BOM (non-ASCII shows up garbled on the device)
-python bench/run_host.py          # optional: time the hot paths on this computer (the board's own figures: docs/PERFORMANCE.md)
-pio run -e atoms3                 # compile the firmware
-pio run -e atoms3-phonecal        # ... with the phone-camera calibration and the secure web server it needs
+cargo test --workspace                        # unit tests
+cargo clippy --workspace --all-targets -- -D warnings
+cargo run -p fwb-host                         # the relay on this computer (setup page on http://127.0.0.1:8080)
+cargo run -p fwb-e2e -- 127.0.0.1:8080        # black-box test against it, or against a board (give its address)
+node test/test_pages.js                       # the setup page in headless Edge/Chrome against test/mock_device.js
+node test/test_lint.js                        # sources must be plain ASCII, LF, no BOM, and hold no real device addresses
+python test/test_capture_tools.py             # the capture / firmware-change tools
+python test/test_package_firmware.py          # the checks on the release files
+python test/test_smoothness.py                # the timing figures in docs/LATENCY.md
+python test/test_sync_probe.py                # the Sync Box probe's analysis against a simulated box
 ```
 
-The core tests also feed the parsers that read network input (Sync Box frames, host names, firmware image headers, the update marker, addresses) thousands of random and
-damaged inputs, in exactly sized buffers, and run under sanitizers: AddressSanitizer and UndefinedBehaviorSanitizer when the compiler is g++ or clang++ (as in CI), UndefinedBehaviorSanitizer
-alone with zig. The PlatformIO version, the ESP32 platform and ArduinoJson are pinned, so a new release cannot change a build with no commit; the project's own sources are compiled with
-`-Wall -Wextra` (currently no warnings). A version tag publishes a release only after all of CI passes, and `CHANGELOG.md` must have a section for that version (it becomes the top of the
-release page).
+The end-to-end test on a board streams to stand-in lights on your computer. It changes the board's settings, restarts it, and puts the settings back.
 
-The lint also catches real device addresses (private IPs and MACs that are not a documented example) before they reach the history. CI runs it after a push; to run it before every commit instead, install the hook once with `cp tools/git-hooks/pre-commit .git/hooks/pre-commit` (git does not version hooks). Keep a line for each release in [CHANGELOG.md](CHANGELOG.md).
+**The firmware.** On Windows, install the Visual Studio Build Tools (C++ workload), Python, then `espup install --targets esp32s3 --std`,
+`cargo install ldproxy` and `cargo install espflash`, and run:
 
-`node test/mock_device.js` serves the web UI against a fake relay so you can work on it without hardware. `node tools/make_screenshots.js` regenerates the pictures in
-`docs/images` from the real page running against that fake relay, with made-up sample data (documentation addresses, no real devices), so no private information can end up in them.
+```
+powershell -ExecutionPolicy Bypass -File firmware\build.ps1
+```
 
-**Releases.** Bump `FWB_VERSION` in `platformio.ini`, commit, then `git tag v0.2.0 && git push origin v0.2.0` (the tag must match the version). The `release` workflow
-builds both firmwares and publishes a GitHub release with `fancy2wled-atoms3-<version>.bin`, `fancy2wled-atoms3-phonecal-<version>.bin` and `SHA256SUMS.txt`: the file
-to choose for *Update firmware* on the setup page ([docs/OTA.md](docs/OTA.md)). Every push also uploads the same files as a build artifact on its Actions run.
+It writes the two release files to `firmware/out/`. It builds in `C:\fwb-target` unless `CARGO_TARGET_DIR` says otherwise, because ESP-IDF does not work
+below a path with spaces or a long one. `.github/workflows/ci.yml` has the same steps for Linux. The versions used are in
+[docs/rust-port/PLAN.md](docs/rust-port/PLAN.md).
+
+**Rules.** `unsafe` is forbidden under `crates/`, Clippy's `pedantic` set is an error, and so are `unwrap`, `expect`, `panic!` and slice indexing outside
+tests. The lint also catches real device addresses (private IPs and MACs that are not a documented example) before they reach the history; to run it
+before every commit, install the hook once with `cp tools/git-hooks/pre-commit .git/hooks/pre-commit`. Keep a line for each release in
+[CHANGELOG.md](CHANGELOG.md).
+
+`node test/mock_device.js` serves the web UI against a fake relay so you can work on it without hardware. `node tools/make_screenshots.js` regenerates
+the pictures in `docs/images` from the real page running against that fake relay, with made-up sample data.
+
+**Releases.** Set the version in `Cargo.toml` and `firmware/Cargo.toml`, give it a section in `CHANGELOG.md`, commit, then
+`git tag v<version> && git push origin v<version>`. The `release` workflow runs all of CI and publishes the files that run built:
+`fancy2wled-atoms3-<version>.bin` (update), `fancy2wled-atoms3-<version>-install.bin` (first install over USB) and `SHA256SUMS.txt`.
 
 ## How it works
 
-* `web/` - the UI (setup; with `atoms3-phonecal` also the phone calibration and the TV screen), compressed (`tools/gzip_web.py`, run by every build) and compiled into the firmware.
-* `src/core.cpp` - frame decoding, zone -> LED mapping, DDP packets (no Arduino dependencies, tested on a PC).
-* `src/relay.cpp` - UDP in (sleeps until a packet arrives), reaction boost, then for every target: layout, time-based smoothing, brightness trim, DDP out (identical frames are not resent). Turning WLEDs on / handing them back runs in a background task so a missing WLED never delays the others. Also the LED finder, markers and test pattern.
-* `src/webserver.cpp` - HTTP on :80 (and, in the phone-calibration build, HTTPS on :443 with a self-signed key generated on first boot), JSON API.
-* `src/mqtt_ha.cpp` - Home Assistant over MQTT (discovery, state, commands), runs in its own task.
-* `src/perf.cpp` - optional performance statistics (CPU load per core, memory, frame timing), only active when switched on.
-* `bench/` - benchmarks of the hot paths that run on a PC and on the board itself (`pio run -e atoms3-bench`), plus the relay's per-tick timing (`atoms3-tickstat`); the method and the results are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
-* `tools/` - Python reference implementation, test-vector generator, a Sync Box simulator, `check_mqtt.py` (checks the board's MQTT discovery), `latency_test.py` (measures how fast the output follows a step), `capture_frames.py` and `check_capture.py` (record the box's broadcast and compare captures, see [docs/RESILIENCE.md](docs/RESILIENCE.md)), and `sync_probe/` (shows known test pictures full screen on a laptop whose HDMI feeds the box and records what the box broadcasts, then reports its delay, smoothing, levels and the window each zone looks at: `python tools/sync_probe/probe.py --yes`; its flicker tests flash the whole screen at up to 30 Hz, leave them out with `--no-flash`).
+* `crates/fwb-core` - frame decoding, zone to LED mapping, colour and timing, DDP and Govee packets. No I/O, so it is tested on a PC.
+* `crates/fwb-app` - settings, the web API, the relay (every target's stream, the LED finder, markers, test pattern), Home Assistant. It reaches the
+  board through a few small interfaces.
+* `crates/fwb-host` - runs `fwb-app` on a PC. `crates/fwb-e2e` - the black-box test.
+* `firmware/` - the ESP32-S3 side: Wi-Fi and the setup network, sockets, web server, flash settings, updates, LED and button. The relay has one
+  processor core to itself.
+* `web/` - the setup page, compressed and built into the firmware.
+* `tools/` - a Sync Box simulator, `check_mqtt.py` (checks the MQTT discovery), `latency_test.py` (how fast the output follows a step),
+  `capture_frames.py` and `check_capture.py` (record the box's broadcast and compare, see [docs/RESILIENCE.md](docs/RESILIENCE.md)), `soak_log.py`
+  (a day-long stability test of a board), and `sync_probe/` (shows known pictures on a laptop whose HDMI feeds the box and records what the box
+  broadcasts: `python tools/sync_probe/probe.py --yes`; its flicker tests flash the whole screen at up to 30 Hz, leave them out with `--no-flash`).
 
-(Phone-calibration build:) the image analysis runs in the phone's browser (`web/analysis.js`, `web/calibration.js`); the board only
-lights LEDs on request and stores the resulting table.
+The earlier C++ firmware is at the `v0.5.4` tag.
 
 ## Contributing, security, licence
 
 * Bug reports, hardware reports and pull requests: [CONTRIBUTING.md](CONTRIBUTING.md). What changed in each release: [CHANGELOG.md](CHANGELOG.md).
 * A security problem: [SECURITY.md](SECURITY.md) (please report it privately, not in a public issue).
-* Licence: MIT, see [LICENSE](LICENSE). The firmware also contains ArduinoJson (MIT), the Arduino core for the ESP32 (LGPL-2.1-or-later) and ESP-IDF (Apache-2.0):
-  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+* Licence: MIT, see [LICENSE](LICENSE). The firmware also contains ESP-IDF with Espressif's mDNS and MQTT components (Apache-2.0) and Rust libraries under
+  MIT, Apache-2.0 and similar licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

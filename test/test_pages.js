@@ -203,7 +203,7 @@ async function cdp(wsUrl) {
     check('ota: with the current password it changes', dev.state.otaPass === 'another good one' && /Password changed/.test(await text('otaMsg')), await text('otaMsg'));
     const fileJs = (bytes, first) => "(function(){var a=new Uint8Array(" + bytes + ");a[0]=" + first + ";var dt=new DataTransfer();dt.items.add(new File([a],'firmware.bin'));document.getElementById('otaFile').files=dt.files;})();";
     await ota(click('otaGo')); await sleep(300);
-    check('ota: Update without a file asks for one', /Choose firmware\.bin/.test(await text('otaMsg')), await text('otaMsg'));
+    check('ota: Update without a file asks for one', /Choose the firmware file/.test(await text('otaMsg')), await text('otaMsg'));
     await ota(fileJs(5000, 0xE9) + click('otaGo')); await sleep(300);
     check('ota: Update without the password asks for it (nothing uploaded)', /Enter the update password/.test(await text('otaMsg')) && !dev.state.lastUpload, await text('otaMsg'));
     await ota(fileJs(5000, 0xE9) + osv('otaPw', 'not the password') + click('otaGo')); await sleep(700);

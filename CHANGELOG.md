@@ -4,6 +4,46 @@ What changed in each release, written for someone deciding whether to update. Up
 default). Anything you may want to check after updating is marked **After updating**. The full list of commits is on the
 repository's releases page.
 
+## 0.6.0 - unreleased
+
+The firmware has been rewritten in Rust. Update from the setup page as usual (*Firmware updates*, `fancy2wled-atoms3-0.6.0.bin`): your settings,
+calibrated layouts and Home Assistant entities are kept, and uploading the 0.5.4 file takes you back.
+
+**After updating:**
+
+* **The phone-camera calibration is removed**, with its pages, its HTTPS server and the `phonecal` build. A layout you already calibrated keeps working
+  and is still exported and imported, but it cannot be measured again.
+* **PlatformIO no longer builds or pushes the firmware** (`pio run -e atoms3-ota`). Update from the setup page.
+* **A script that searches for lights or asks a device something** (`/api/wifi/scan`, `/api/wled/discover`, `/api/wled/info`,
+  `/api/govee/discover`, `/api/govee/info`) must now send the header `X-Fwb-Page: 1`.
+* **The relay answers only under its IP address or a home network name** (no dot, or ending in `.local`, `.lan`, `.home`, `.home.arpa`, `.internal`,
+  `.localdomain`, `.fritz.box`, `.attlocal.net`, `.mynetworksettings.com` or `.speedport.ip`). Anything else is refused.
+* Reload a setup page tab that was open during the update.
+
+Security:
+
+* Another website can no longer reach the relay through your browser: changes must come from the relay's own page as `application/json`, unknown host
+  names are refused, and the searches and questions to devices need the page's header.
+* Requests and replies from the network are limited in size and nesting, so an oversized one cannot restart the board.
+
+Fixes:
+
+* A Govee light that missed the message to switch it on is asked again for a few seconds, instead of staying dark for the whole stream.
+* A save made while a live preview is open writes only what the save asks for, not the whole preview.
+* A light that could not be reached when it was to be handed back (a router restarting, for example) is tried again for about five minutes, and the
+  state from before the stream is kept until then.
+* A Govee light's state from before the stream is recorded before the light is switched on, so a restart at any moment cannot lose it.
+* While the board is off the network it leaves the lights as they are, and rejoins at once.
+* Markers on a switched-off target switch it on once, not over and over; *Find LEDs* pressed as a stream starts no longer keeps the stream's state as
+  the one to hand back.
+
+New:
+
+* A release has a second file, `-install.bin`, to set up a new board over USB with `espflash`, with no build tools.
+
+Speed and memory are about the same as 0.5.4: do not expect a visible difference. The firmware file is larger (1.9 MB of a 3.3 MB slot), and a colour
+may differ from 0.5.4's by one level out of 255.
+
 ## 0.5.4 - 2026-12-05
 
 Where a newer Sync Box looks on the screen, measured, and lights that follow it:

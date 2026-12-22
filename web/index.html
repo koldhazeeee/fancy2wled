@@ -367,13 +367,12 @@ input[type=range].wide{width:100%}
   <div class="row"><label for="otaOn">Allow firmware updates over Wi-Fi</label><input id="otaOn" type="checkbox" style="flex:0 0 auto" disabled></div>
   <p class="small mut" id="otaNeed">Set an update password above to be able to switch updates on.</p>
   <div id="otaUp" class="hidden">
-    <div class="row"><label for="otaFile">Firmware file (<code>firmware.bin</code>)</label><input id="otaFile" type="file" accept=".bin,application/octet-stream"></div>
+    <div class="row"><label for="otaFile">Firmware file (<code>.bin</code>)</label><input id="otaFile" type="file" accept=".bin,application/octet-stream"></div>
     <div class="row"><label for="otaPw">Update password</label><input id="otaPw" type="password" autocomplete="current-password"></div>
     <div class="row"><button id="otaGo" class="sec">Update firmware</button></div>
     <progress id="otaBar" class="hidden" max="100" value="0" style="width:100%"></progress>
-<details class="help"><summary>Where to get firmware.bin</summary>
-    <p class="small mut">The file is <code>firmware.bin</code> from <code>.pio/build/atoms3</code> (or the one attached to a release). Settings are kept. The WLEDs are handed back while it installs and the board restarts by itself; if the new firmware does not start properly the board returns to the old one.</p>
-    <p class="small mut">From a computer with PlatformIO: set the environment variable <code>FANCY2WLED_OTA_PASSWORD</code> to the update password, then run <code>pio run -e atoms3-ota -t upload</code>.</p>
+<details class="help"><summary>Where to get the file</summary>
+    <p class="small mut">Download <code>fancy2wled-atoms3-VERSION.bin</code> from the project's Releases page (not the one ending in <code>-install.bin</code>, which is for a new board over USB). Settings are kept. The WLEDs are handed back while it installs and the board restarts by itself; if the new firmware does not start properly the board returns to the old one.</p>
 </details>
   </div>
   <div id="otaMsg" class="small"></div>
@@ -987,7 +986,7 @@ input[type=range].wide{width:100%}
   }
   $('otaGo').onclick=function(){
     var f=$('otaFile').files[0],pw=$('otaPw').value;
-    if(!f){otaErr('Choose firmware.bin first.');return;}
+    if(!f){otaErr('Choose the firmware file first.');return;}
     if(!pw){otaErr('Enter the update password.');return;}
     var x=new XMLHttpRequest();
     x.open('POST','/api/ota');
