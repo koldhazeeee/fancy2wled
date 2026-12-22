@@ -200,6 +200,9 @@ fn finishing(context: &mut Context) -> Res<()> {
                 }
             }
         })?;
+        // new settings start the finishing stage afresh, which takes whatever it is shown as it is: let that happen
+        // to the picture from before, or a small step from it is not held back
+        std::thread::sleep(Duration::from_millis(300));
         context.sync_box.show(solid([level; 3]));
         std::thread::sleep(Duration::from_millis(400));
         Ok(context.wled.latest(0).and_then(|f| f.data.first().copied()))
