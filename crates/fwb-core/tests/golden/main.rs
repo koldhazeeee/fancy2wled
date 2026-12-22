@@ -11,6 +11,7 @@ mod frames;
 mod layouts;
 mod looks;
 mod mixing;
+mod stages;
 
 use fwb_core::layout::Geometry;
 

@@ -55,3 +55,30 @@ pub(crate) const fn floor_to_index(v: f32) -> usize {
 pub(crate) const fn exactly(a: f32, b: f32) -> bool {
     a.to_bits() == b.to_bits()
 }
+
+/// A time or time difference in milliseconds as a float (the C++ rounded the same way).
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "millisecond values may round, as in the C++ firmware"
+)]
+pub(crate) const fn millis(n: i64) -> f32 {
+    n as f32
+}
+
+/// Whole milliseconds of a non-negative float.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the value is a small positive number of milliseconds"
+)]
+pub(crate) const fn to_millis(v: f32) -> u32 {
+    v as u32
+}
+
+/// Two pictures with exactly the same values.
+pub(crate) fn same_picture(a: &crate::frame::Picture, b: &crate::frame::Picture) -> bool {
+    a.as_flattened()
+        .iter()
+        .zip(b.as_flattened())
+        .all(|(&x, &y)| exactly(x, y))
+}

@@ -7,6 +7,7 @@
 #[cfg(test)]
 extern crate std;
 
+pub mod adaptive;
 pub mod auth;
 pub mod ddp;
 pub mod frame;
@@ -16,5 +17,8 @@ pub mod keys;
 pub mod layout;
 pub mod look;
 pub mod mix;
+pub mod motion;
 mod num;
+pub mod predict;
 pub mod single;
+pub mod timing;
