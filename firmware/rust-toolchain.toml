@@ -1,0 +1,3 @@
+# Espressif's Xtensa toolchain: `espup install --targets esp32s3 --std` (version in docs/rust-port/PLAN.md)
+[toolchain]
+channel = "esp"

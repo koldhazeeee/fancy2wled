@@ -26,6 +26,8 @@ rebuilt, and reading the old settings would be the biggest risk. `fwb-core` is `
 | Rust, ESP32-S3 (Espressif's Xtensa fork) | 1.100.0.0 |
 | `esp-idf-svc` / `esp-idf-hal` / `esp-idf-sys` | 0.54.2 / 0.48.0 / 0.39.0 |
 | ESP-IDF | 6.1.1 |
+| `mdns` component | 1.16.1 |
+| `libc` (firmware only) | 0.2.191, held: `esp-idf-sys` 0.39.0 does not build with 0.2.192 |
 | `espup` / `espflash` | 0.19.0 / 4.7.0 |
 
 **Layout**
@@ -44,6 +46,20 @@ rebuilt, and reading the old settings would be the biggest risk. `fwb-core` is `
 `// SAFETY:` comment.
 
 **Commits.** One per step on `rust`, and only with `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` green.
+
+## Stage 3 results
+
+The first Rust firmware (`firmware/`), written into the spare slot over USB as an update would leave it, on the board's
+own C++-era bootloader (ESP-IDF 4.4):
+
+- boots; reads 178 stored settings, none with the wrong type (the 3 absent are calibration tables never made);
+- joins Wi-Fi with the same address and device id, serving in 6 s, confirmed at 45 s;
+- a restart before it confirmed itself brought the C++ firmware back by itself;
+- wrote nothing to the settings area: every entry in it was byte-for-byte the same afterwards.
+
+Two compatibility rules it has to keep: the image header says DIO, 80 MHz, 8 MB (the bootloader takes these from the
+application), and `EspDefaultNvsPartition::take_with(false)`, never `take()`, which erases every setting if it decides
+the partition is full or newer.
 
 ## Found while testing the C++ firmware
 
@@ -68,7 +84,7 @@ red/blue markers never used the camera and stay.
 | 0 | Workspace, strict lints, CI job | format, lint and tests pass | done |
 | 1 | Core: frame decoding and DDP headers | golden vectors pass | done |
 | 2 | End-to-end test, run against the **C++** firmware | every row of [FEATURES.md](FEATURES.md) passes, or is a written manual step | done |
-| 3 | Smallest Rust firmware on the board: joins Wi-Fi from the stored settings, answers `/api/status` | uploaded through the C++ setup page, then C++ uploaded back through it; settings unchanged | |
+| 3 | Smallest Rust firmware on the board: joins Wi-Fi from the stored settings, answers `/api/status` | uploaded through the C++ setup page, then C++ uploaded back through it; settings unchanged | works over USB; the two page uploads to do |
 | 4 | Core: layouts, colour pipeline, timing stages, helpers | every golden vector kind passes | |
 | 5 | Settings: model, flash keys, validation, config, export and import | the configuration tests pass on the PC | |
 | 6 | Relay: WLED and Govee outputs, TV off, fades, test pattern, markers, finder | the relay tests pass on the PC | |
@@ -97,7 +113,15 @@ above are accepted only when measured.
 
 ## Building on Windows
 
-Espressif publishes the Xtensa compiler for Windows only for the MSVC toolchain, so building the firmware needs the
-*Visual Studio Build Tools* (C++ workload). The host crates build with the `x86_64-pc-windows-gnu` toolchain and do not
-need them. ESP-IDF does not accept spaces in build paths, so the firmware's target directory has to be a short path
-outside a folder such as this one.
+```text
+powershell -ExecutionPolicy Bypass -File firmware\build.ps1
+```
+
+writes `firmware\out\fancy2wled-atoms3-<version>.bin` and checks that the setup page would accept it. It needs:
+
+- the *Visual Studio Build Tools* (C++ workload): Espressif publishes the Xtensa compiler for Windows only for MSVC;
+- `espup install --targets esp32s3 --std`, `cargo install ldproxy`, and `espflash`;
+- a build directory with a short path and no spaces (ESP-IDF cannot use others): `C:\fwb-target` unless
+  `CARGO_TARGET_DIR` says otherwise. ESP-IDF and its compilers go to `%USERPROFILE%\.espressif`.
+
+The host crates build with the `x86_64-pc-windows-gnu` toolchain and need none of this.

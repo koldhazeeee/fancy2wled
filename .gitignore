@@ -17,3 +17,5 @@ config.json
 *.lib
 *.ilk
 bench/build/
+# the built firmware images
+firmware/out/

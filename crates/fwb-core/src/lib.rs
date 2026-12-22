@@ -4,5 +4,9 @@
 //! golden vectors (`test/golden.txt`) as the C++ firmware it replaces.
 #![no_std]
 
+pub mod auth;
 pub mod ddp;
 pub mod frame;
+pub mod ident;
+pub mod image;
+pub mod keys;

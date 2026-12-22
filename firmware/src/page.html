@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fancy2WLED (Rust test)</title>
+<style>body{font-family:system-ui,sans-serif;max-width:34em;margin:2em auto;padding:0 1em}input,button{font:inherit;margin:.3em 0}</style>
+<h1>Fancy2WLED: Rust test firmware</h1>
+<p>This first Rust firmware only checks that the board can switch over, read its settings, and switch back.
+<b>It does not drive your lights.</b></p>
+<p><a href="/api/status">Status</a></p>
+<h2>Go back to the C++ firmware</h2>
+<p>Choose the C++ <code>.bin</code> file and enter your update password.</p>
+<input type="file" id="file" accept=".bin"><br>
+<input type="password" id="password" placeholder="Update password"><br>
+<button id="send">Upload</button> <span id="message"></span>
+<script>
+document.getElementById('send').onclick = async function () {
+  var file = document.getElementById('file').files[0];
+  var message = document.getElementById('message');
+  if (!file) { message.textContent = 'Choose a file first.'; return; }
+  message.textContent = 'Uploading...';
+  try {
+    var reply = await fetch('/api/ota', { method: 'POST', body: file,
+      headers: { 'X-Update-Password': document.getElementById('password').value } });
+    var data = await reply.json();
+    message.textContent = reply.ok ? 'Done. The board restarts now.' : data.error;
+  } catch (error) {
+    message.textContent = 'The upload failed: ' + error.message;
+  }
+};
+</script>
+</html>

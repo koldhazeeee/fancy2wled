@@ -1,0 +1,17 @@
+[build]
+target = "xtensa-esp32s3-espidf"
+
+[target.xtensa-esp32s3-espidf]
+linker = "ldproxy"
+rustflags = ["--cfg", "espidf_time64", "--cfg", "espidf_picolibc"]
+
+[unstable]
+build-std = ["std", "panic_abort"]
+
+[env]
+MCU = "esp32s3"
+ESP_IDF_VERSION = "v6.1.1"
+# outside the project: ESP-IDF does not work below a path with spaces
+ESP_IDF_TOOLS_INSTALL_DIR = "global"
+# needed because build.ps1 puts the target directory elsewhere
+CARGO_WORKSPACE_DIR = { value = "", relative = true }
