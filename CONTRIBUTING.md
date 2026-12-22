@@ -15,33 +15,39 @@ are all welcome.
 
 ## Building and testing
 
-You need Python 3.12, Node 24 and [PlatformIO](https://platformio.org/). Details are in the README under *Building and testing*; the short version:
+You need Rust (the version in `rust-toolchain.toml` installs itself), Python 3.12 and Node 24. The firmware itself needs Espressif's toolchain as well. Details are
+in the README under *Building and testing*; the short version:
 
 ```
-python test/run_core_tests.py     # the C++ core against golden vectors from an independent Python version, plus fuzzing under sanitizers
-node test/test_pages.js           # the real setup page in headless Edge/Chrome against test/mock_device.js
-node test/test_analysis.js        # calibration maths on simulated camera frames
-node test/test_lint.js            # sources are plain ASCII with LF line endings, and hold no real device addresses
-python test/test_check_size.py && python test/test_gzip_web.py && python test/test_capture_tools.py && python test/test_soak_log.py && python test/test_smoothness.py
-pio run -e atoms3 && pio run -e atoms3-phonecal
+cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+cargo run -p fwb-host                          # then, in a second terminal:
+cargo run -p fwb-e2e -- 127.0.0.1:8080         # the black-box test against it
+node test/test_pages.js                        # the real setup page in headless Edge/Chrome against test/mock_device.js
+node test/test_lint.js                         # sources are plain ASCII with LF line endings, and hold no real device addresses
+python test/test_package_firmware.py && python test/test_capture_tools.py && python test/test_soak_log.py && python test/test_smoothness.py
+powershell -ExecutionPolicy Bypass -File firmware\build.ps1        # the firmware, on Windows (.github/workflows/ci.yml for Linux)
 ```
 
 CI runs the same checks on every push and pull request, and a release is only published when they all pass.
 
 ## Rules for changes
 
-* **Tests come with the change.** A change to the core (`src/core.cpp`) needs a check in `test/test_core.cpp`, and where it is a calculation the independent Python
-  version in `tools/reference/` has to agree (the golden vectors are generated from it). A change to the setup page needs checks in `test/test_pages.js`.
+* **Tests come with the change.** A change under `crates/` needs a unit test; where it is a calculation the independent Python version in `tools/reference/` has to
+  agree (the golden vectors are generated from it). Something seen over the network or the web API needs a check in `crates/fwb-e2e`, and a change to the setup
+  page needs checks in `test/test_pages.js`.
+* **Strict Rust.** `unsafe` is forbidden under `crates/`; Clippy's `pedantic` set is an error, and so are `unwrap`, `expect`, `panic!` and slice indexing outside
+  tests (a panic restarts the board). An exception needs `#[expect(..., reason = "...")]`.
 * **No real addresses anywhere** (code, tests, docs, screenshots, commit messages): use `192.0.2.x`, or the examples listed in `test/test_lint.js`. The lint fails
   on anything else, so it is the first check to run. To run it before every commit install the hook once:
   `cp tools/git-hooks/pre-commit .git/hooks/pre-commit` (git does not version hooks).
 * **Sources are plain ASCII with LF line endings.** The board shows non-ASCII garbled.
 * **Add a line to [CHANGELOG.md](CHANGELOG.md)** under *Unreleased* for anything a user would notice, written for someone deciding whether to update.
 * **Measure, do not guess.** Timing, size and CPU claims in the docs come from measurements (see [docs/LATENCY.md](docs/LATENCY.md), `tools/sync_probe` and
-  [docs/PERFORMANCE.md](docs/PERFORMANCE.md)); say how you measured when you change one. A speed-up is measured on the board (the PC can disagree) and must not change what the
-  relay outputs: `tools/freeze_legacy.py` keeps the original functions for `test/test_core.cpp` to compare against, and `tools/output_fingerprint.py` compares complete LED output.
+  `cargo run -p fwb-e2e -- <board> measure`); say how you measured when you change one. A speed-up is measured on the board (the PC can disagree) and must not
+  change what the relay outputs: `tools/output_fingerprint.py` compares complete LED output.
 * Keep the firmware small and the loop fast: CI fails an image above 90 % of its update slot, and the output loop runs about 30 times a second.
-* Do not add dependencies lightly; the build is pinned (PlatformIO, the ESP32 platform, ArduinoJson) on purpose.
+* Do not add dependencies lightly; versions are pinned (`Cargo.lock`, ESP-IDF, the components) and raised on purpose. After one changes, run
+  `python tools/third_party_licenses.py` and update [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 * Keep pull requests focused: one change, with the reason in the description.
 
 ## Hardware you can help with

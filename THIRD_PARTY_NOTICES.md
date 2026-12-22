@@ -1,31 +1,28 @@
 # Third-party software
 
 The Fancy2WLED firmware (the `.bin` files of a release) is built from this repository's own code (MIT, see [LICENSE](LICENSE)) and from the software below, which keeps
-its own licence. The exact versions are pinned in [platformio.ini](platformio.ini).
+its own licence. **The licence texts and copyright notices are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)**, which every release carries. The exact
+versions are pinned in [firmware/Cargo.toml](firmware/Cargo.toml) and [firmware/Cargo.lock](firmware/Cargo.lock).
 
 | Software | Version | Licence | What for |
 |---|---|---|---|
-| [ArduinoJson](https://arduinojson.org/) by Benoit Blanchon | 7.4.3 | MIT | the JSON of the setup page's API, the config and the Govee commands |
-| [Arduino core for the ESP32](https://github.com/espressif/arduino-esp32) by Espressif Systems and contributors | 2.0.14 (the PlatformIO platform `espressif32@6.5.0`) | LGPL-2.1-or-later | the Arduino environment the firmware runs on: Wi-Fi, mDNS, networking, flash storage |
-| [ESP-IDF](https://github.com/espressif/esp-idf) by Espressif Systems | 4.4 (inside the platform above) | Apache-2.0 | the system underneath: FreeRTOS tasks, the HTTP server, mbedTLS, lwIP and the drivers |
+| [ESP-IDF](https://github.com/espressif/esp-idf) by Espressif Systems, with the bootloader of the install file | 6.1.1 | Apache-2.0 | the system underneath: tasks, Wi-Fi, networking, the web server, flash storage, updates |
+| [mDNS component](https://components.espressif.com/components/espressif/mdns) by Espressif Systems | 1.16.1 | Apache-2.0 | `fancy2wled.local` and finding WLEDs |
+| [MQTT component](https://components.espressif.com/components/espressif/mqtt) by Espressif Systems | 1.1.0 | Apache-2.0 | Home Assistant |
+| [Rust standard library](https://github.com/rust-lang/rust) | 1.100 (Espressif's build) | MIT (or Apache-2.0) | the language's own library |
+| [esp-idf-svc, esp-idf-hal, esp-idf-sys](https://github.com/esp-rs/esp-idf-svc) | 0.54.2, 0.48.0, 0.39.0 | MIT (or Apache-2.0) | ESP-IDF from Rust |
+| [serde](https://serde.rs/), [serde_json](https://github.com/serde-rs/json) | 1.0 | MIT (or Apache-2.0) | the JSON of the setup page's API, the config and the Govee commands |
+| [libm](https://github.com/rust-lang/compiler-builtins) | 0.2.16 | MIT, with notices of the code it derives from | the colour mathematics |
+| Smaller Rust libraries those use | see the licence file | MIT, Apache-2.0, Zlib or Unlicense | |
 
-ESP-IDF itself carries further components under their own licences (for example lwIP under a BSD licence, FreeRTOS under MIT, mbedTLS under Apache-2.0, newlib under BSD
-licences); they are listed with the framework's sources.
+ESP-IDF itself carries further components under their own licences: FreeRTOS (MIT), lwIP and wpa_supplicant (BSD), Mbed TLS (taken under Apache-2.0), picolibc (BSD
+and similar) and others; ESP-IDF's own list of them is in the licence file.
 
-**ArduinoJson** is Copyright (c) 2014-2026 Benoit BLANCHON, under the MIT licence: permission to use, copy, modify, merge, publish, distribute, sublicense and sell copies is
-granted, provided that the copyright notice and the permission notice are included in all copies or substantial portions of the software. The software is provided "as is",
-without warranty of any kind. The full text is in the library's `LICENSE.txt`, which PlatformIO downloads into `.pio/libdeps/` when you build.
-
-**The Arduino core for the ESP32** is licensed under the GNU Lesser General Public Licence 2.1 or later. The firmware is built from source with PlatformIO against the exact
-framework version pinned in `platformio.ini`, so anyone can rebuild it, and relink it with a modified version of the framework, from this repository: `pio run -e atoms3`.
-The framework's sources and licence texts are in its package (`~/.platformio/packages/framework-arduinoespressif32/` after a build).
-
-**ESP-IDF** is licensed under the Apache Licence 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+To rebuild any of this from source, see the README under *Building and testing*. The list of licences is remade with `python tools/third_party_licenses.py`.
 
 ## Used when building and testing only (not part of the firmware)
 
-PlatformIO and its ESP32 toolchain (Apache-2.0 and the toolchain's own licences), Python and Node.js, and, for the host tests, a C++ compiler (g++, clang++, or the
-[zig](https://ziglang.org/) compiler from the `ziglang` Python package, MIT).
+Espressif's Rust toolchain and compilers, espflash, ESP-IDF's build tools, the crates the build scripts and tests use, Python and Node.js.
 
 ## Protocols
 

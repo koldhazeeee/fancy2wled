@@ -10,7 +10,7 @@ What travels unencrypted:
 
 | What | Where it is visible |
 |---|---|
-| The **setup page** (HTTP on port 80). The build with the phone camera calibration also serves HTTPS, but with a self-signed certificate it makes itself, and the normal page stays plain HTTP | everyone on your network |
+| The **setup page** (HTTP on port 80) | everyone on your network |
 | The **Wi-Fi password** you type during first setup. The board's own setup Wi-Fi is open (no password) while it waits for you, and the page is plain HTTP | anyone within radio range while you set it up |
 | The **firmware update password** and the firmware file itself (over-the-air updates use the same plain HTTP page) | everyone on your network |
 | The **MQTT** user name and password for Home Assistant (plain MQTT, no TLS) | everyone on your network |
@@ -23,6 +23,10 @@ password); reading the page and the status stays open, and so does the picture m
 from changing the lights. It is **not** protection against someone who can read your network traffic: it travels in plain HTTP. A config file cannot set it, it is never
 sent back or exported, and a factory reset (the button, 8 seconds) clears it. Over-the-air updates are off until you set an update password, and a firmware image has to
 be a valid image for this chip that carries this project's marker, but that is a safety check against mistakes, not strong authentication on a plain-text link.
+
+Another website cannot use your browser to reach the relay (from 0.6.0): a change must be sent as `application/json` and come from the relay's own page, the relay
+answers only under its IP address or a home network name, and the searches and questions to devices need the header `X-Fwb-Page`, which the setup page sends.
+This stops web pages, not programs: any program on your network can send all of that.
 
 ## What to do about it
 

@@ -18,15 +18,15 @@ body:
     id: version
     attributes:
       label: Fancy2WLED version
-      description: Shown on the setup page (status line, "firmware ..."), for example 0.4.8.
+      description: Shown on the setup page (status line, "firmware ..."), for example 0.6.0.
     validations:
       required: true
   - type: input
     id: build
     attributes:
       label: Build and board
-      description: The normal build or the phone-calibration build, and the board (an M5Stack AtomS3 Lite, or another ESP32-S3).
-      placeholder: normal build, AtomS3 Lite
+      description: The board (an M5Stack AtomS3 Lite, or another ESP32-S3).
+      placeholder: AtomS3 Lite
     validations:
       required: true
   - type: input

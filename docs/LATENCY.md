@@ -108,12 +108,12 @@ each new picture moves in steps, and with *Zone edges* at 100 whole blocks of LE
   fight it). **It costs delay.** Against a setup that uses *Reaction boost* it is later: a step in the picture reaches half way in about 83 ms and 90 % in about
   130 ms on a WLED strip, against about 20-30 ms for half way with boost 0.6, so roughly **60 ms later**. Lower the setting to trade smoothness for delay (at 50
   the lights are half an interval, about 50 ms, behind the newest picture instead of 100), but below 100 it jumps part of the way to each new picture (see the table).
-  `core.h`: `Motion`, `motionPush`, `motionAt` (the independent version is `tools/reference/motion.py`).
+  `crates/fwb-core/src/motion.rs` (the independent version is `tools/reference/motion.py`).
 * **Blur along the strip** (per target, 0-20 LEDs): each LED along the picture part of the strip is averaged with its neighbours, so the block of one zone
   becomes a soft blob. Three box averages in a row (close to a Gaussian, much cheaper): about 0.3 ms for 266 LEDs per output frame on the AtomS3, plus a
-  scratch buffer. `core.h`: `blurColours`.
+  scratch buffer. `blur` in `crates/fwb-core/src/mix.rs`.
 
-Both are off by default. Measured on the AtomS3 with a moving test picture (the box played from a PC; two WLED strips of 210 and 266 LEDs plus two Govee
+Both are off by default. Measured on the AtomS3 (with the C++ firmware, up to 0.5.4) with a moving test picture (the box played from a PC; two WLED strips of 210 and 266 LEDs plus two Govee
 lights with 42 and 50 segments; about 33 output frames a second): the busy core is at 15 % with the old settings, 14 % with motion smoothing (it replaces the exponential smoothing, which
 costs more) and 16 % with blur on every target. A still picture costs about 10 % either way, because the output idles at about 13 frames a second and
 sends nothing. The longest pass of the main loop stays under 8 ms and the free memory above 170 KB. What they cannot do: the box describes each edge of the picture with 4 or 6 colours, so a moving object stays a blob,
@@ -140,9 +140,9 @@ Speed of Diffusion 100 %.
 | Motion smoothing 100 + *Snap on scene cuts* | 2.68 | 0.28 | **17 ms** | 54 ms |
 
 Motion smoothing at 100 is the smoothest on movement (ten times smoother than the default on the slow pan) for about 35 ms more delay; Smoothing over time 0.8 is as
-smooth on the recordings but much later. **Adaptive smoothing** (Look, 0-100; the One Euro filter, `oneEuroStep` in `core.h`, independent version
+smooth on the recordings but much later. **Adaptive smoothing** (Look, 0-100; the One Euro filter, `OneEuro` in `crates/fwb-core/src/adaptive.rs`, independent version
 `tools/reference/adaptive.py`) is smoother than the default at 50 and lets a big change through at once, as if there were no smoothing; what it slows is small changes,
-which is what keeps a still or slowly drifting picture calm. It works once per output tick on the 24 zones and costs a few microseconds. **Snap on scene cuts** (`isSceneCut` in `core.h`: half the zones or more jump by more than 60 levels in one packet) shows such a change at once with any timing setting: with Motion smoothing 100 a cut arrives in 17 ms instead of 54, the slow pan is untouched (no false cuts), and the video figure rises because the recordings' cuts now show as cuts. The relay counts cuts in the status (`box.cuts`) even when it does not snap. **Fixed after 0.4.12:** after a lost packet the motion clock used to place the next picture before it had arrived, so the output
+which is what keeps a still or slowly drifting picture calm. It works once per output tick on the 24 zones and costs a few microseconds. **Snap on scene cuts** (`is_scene_cut` in `crates/fwb-core/src/timing.rs`: half the zones or more jump by more than 60 levels in one packet) shows such a change at once with any timing setting: with Motion smoothing 100 a cut arrives in 17 ms instead of 54, the slow pan is untouched (no false cuts), and the video figure rises because the recordings' cuts now show as cuts. The relay counts cuts in the status (`box.cuts`) even when it does not snap. **Fixed after 0.4.12:** after a lost packet the motion clock used to place the next picture before it had arrived, so the output
 jumped to it instead of sliding; on these recordings that made Motion smoothing 100 two and a half times rougher (3.87) and quicker than it is meant to be (20 ms).
 Tried and not adopted: a monotone cubic through the pictures instead of straight lines (`--experiments`): no smoother on the slow pan and 1-3 % on video, because
 the pictures' timing jitter, not the corner at each picture, is what shows.

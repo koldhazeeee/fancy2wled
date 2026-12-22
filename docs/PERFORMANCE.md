@@ -1,5 +1,8 @@
 # Performance
 
+> **These are measurements of the C++ firmware (up to 0.5.4)**, and the commands below build it. The Rust firmware's figures, measured against these, are in
+> [rust-port/PLAN.md](rust-port/PLAN.md) under *Stage 9 results*: about the same colour work and memory, and a slightly shorter delay.
+
 How fast the relay's code is, how that was measured, and what the optimisation pass after 0.4.10 changed. The short version: the colour work of an output tick is about
 **1.8 times faster** on the board, the LED output is **byte for byte the same**, and the cost is 6 KB of flash and 1.2 KB of RAM. The relay was never CPU bound (it
 spends most of its time waiting for the network), so the practical effect is headroom: more targets, longer strips and the new finishing stage cost less.

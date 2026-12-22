@@ -57,4 +57,4 @@ model to `GOVEE_MODELS` in `web/index.html` together with a row in this table.
   Box's zones gets its own block of segments, 7 each for 42 segments on the bottom edge) because a smooth blend between unlike colours passes through muddy grey and brown on a light you
   look at directly; slide *Zone edges* towards smooth if you prefer soft gradients. **Vivid blending** (on by default for a Govee) keeps the colours between two zones vivid
   instead of mixing them in RGB: with smooth edges every one of the 42 segments of an H61C3 shows its own colour, the zones being joined through the colour wheel (red, orange, yellow, green), not through grey. A diffused neon rope also looks pale: raise the target's **colour saturation** (130 % is a good start).
-* Not available for Govee targets: the LED finder, the markers and the phone calibration (they are for WLED strips).
+* Not available for Govee targets: the LED finder and the markers (they are for WLED strips).

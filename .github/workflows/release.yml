@@ -56,4 +56,4 @@ jobs:
           \`SHA256SUMS.txt\` has the checksums.
 
           EOF
-          gh release create "$GITHUB_REF_NAME" dist/* --title "Fancy2WLED $ver" --notes-file notes.md --generate-notes
+          gh release create "$GITHUB_REF_NAME" dist/* LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_LICENSES.txt --title "Fancy2WLED $ver" --notes-file notes.md --generate-notes

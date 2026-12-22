@@ -100,7 +100,7 @@ the first frame after the TV was on again. The Tuya announcements on 6667 did no
 local connection, would not have been heard by this test.)
 
 So "TV off" can only be inferred: **all 24 zones are exactly zero for a while**. Normal viewing hardly ever does that (a 240 s capture of real content had only 0.1-0.2 s
-stretches, a 57 s video clip none), but a long black screen does, so the relay waits for a configurable delay (`BlackTracker` / `tvIsOff` in `core.h`, default 15 s).
+stretches, a 57 s video clip none), but a long black screen does, so the relay waits for a configurable delay (`BlackTracker` in `crates/fwb-core/src/tv.rs`, default 15 s).
 
 ## If the protocol changes
 
@@ -127,7 +127,7 @@ an exact **average over one window**, with no taper (the ramps are straight line
 | 12-17 (third row) | y 540-780; zone 12 is a strip at x 0-60, zone 17 at x 1860-1920, zones 13-16 use the x windows of columns 1-4 |
 
 So there is a 60 px gap in the middle of the top and bottom edges, nothing covers the top right and bottom right 60 px corners, and the two middle rows sit a
-little above the middle of the picture. The relay places each zone at the middle of its window (`kPosAcross`, `kPosDown` in `src/core.cpp`). The positions
+little above the middle of the picture. The relay places each zone at the middle of its window (`crates/fwb-core/src/layout.rs`). The positions
 are good to about 3-6 pixels; the picture was scaled up to 4K by the laptop's graphics driver on the way in, so they are positions on the picture, not
 input pixels.
 
@@ -146,7 +146,7 @@ order; with *Left to Right* swap left and right). Positions are good to about 16
 | 7 / 13, 8 + 9 / 14 + 15, 10 / 16 (interior) | three columns the full height: x 5-540, 545-1380 (8 and 9 are identical), 1385-1915 |
 
 Nothing covers the top and bottom edges within 300 px of the corners; there the nearest windows are the side strips. Choose **Box zones: Newer Sync Box** on
-the setup page (`box.layout` = `newer`) so the relay places the zones at these positions (the second set of `kPosAcross` / `kPosDown` in `src/core.cpp`);
+the setup page (`box.layout` = `newer`) so the relay places the zones at these positions (the second set of positions in `crates/fwb-core/src/layout.rs`);
 along the top and bottom edges the corner zones then sit at the very ends.
 
 **Aspect** in the newer box's app moves the windows:
@@ -218,4 +218,4 @@ brightness / gamma / saturation settings are there if you prefer something close
 5. Zone-to-strip mapping: lighting one zone at a time and filming the box's strip.
 
 `tools/reference/protocol.py` and `layout.py` are small reference encoder/decoder; `tools/make_golden.py` produces test vectors that
-the C++ firmware core and the JavaScript calibration code must both reproduce.
+the firmware's core (`crates/fwb-core`) must reproduce.

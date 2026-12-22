@@ -96,7 +96,7 @@ Developed and tested on this hardware. Reports that something else works (or doe
    ```
    espflash write-bin 0x0 fancy2wled-atoms3-<version>-install.bin
    ```
-   **This erases every setting on the board**, so it is for a new board only. A board that is already set up is [updated](#updating) instead.
+   **This erases every setting on the board**, so it is for a new board only. A board that is already set up is [updated](#updating) instead ([details](docs/OTA.md)).
 2. **Join its Wi-Fi.** The LED blinks purple. On your phone connect to **`Fancy2WLED-Setup`**; the setup page opens by
    itself (otherwise browse to `http://192.168.5.5`). Choose your Wi-Fi, enter the password. The board restarts and joins it.
 3. **Open the setup page.** From any device on that network: **`http://fancy2wled.local`** (or the IP your router shows).
@@ -354,4 +354,5 @@ The earlier C++ firmware is at the `v0.5.4` tag.
 * Bug reports, hardware reports and pull requests: [CONTRIBUTING.md](CONTRIBUTING.md). What changed in each release: [CHANGELOG.md](CHANGELOG.md).
 * A security problem: [SECURITY.md](SECURITY.md) (please report it privately, not in a public issue).
 * Licence: MIT, see [LICENSE](LICENSE). The firmware also contains ESP-IDF with Espressif's mDNS and MQTT components (Apache-2.0) and Rust libraries under
-  MIT, Apache-2.0 and similar licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+  MIT, Apache-2.0 and similar licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), with the texts in
+  [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).

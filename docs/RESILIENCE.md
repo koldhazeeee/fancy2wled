@@ -73,7 +73,7 @@ box. It is reversible: delete the rule to let the box update.
 
 ## For developers
 
-* `classifyFrame()` in `src/core.cpp` (mirrored by `classify_frame()` in `tools/reference/protocol.py`, tied together by the `CLASSIFY` vectors in
+* `classify()` in `crates/fwb-core/src/frame.rs` (mirrored by `classify_frame()` in `tools/reference/protocol.py`, tied together by the `CLASSIFY` vectors in
   `test/golden.txt`) is the single place that decides understood / new layout / unreadable.
 * Header byte 5 is a checksum (167 + the sum of every byte except bytes 3 and 5, modulo 256). The decoder ignores it on purpose; it is only reported, so a
   changed checksum can never break the relay, while a valid checksum on an unreadable frame says "same protocol, new payload".
