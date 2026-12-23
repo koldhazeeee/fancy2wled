@@ -4,7 +4,7 @@ What changed in each release, written for someone deciding whether to update. Up
 default). Anything you may want to check after updating is marked **After updating**. The full list of commits is on the
 repository's releases page.
 
-## 0.7.0 - unreleased
+## 0.7.0 - 2026-12-22
 
 The board can update itself from the project's releases, so there is no file to download first.
 
