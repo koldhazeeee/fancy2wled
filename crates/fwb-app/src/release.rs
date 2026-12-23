@@ -183,6 +183,12 @@ mod tests {
     }
 
     #[test]
+    fn the_tree_holds_a_release_key_that_can_be_read() {
+        // without one no board built from this tree could update from a release
+        assert!(built_in_key().is_some());
+    }
+
+    #[test]
     fn versions_are_compared_by_number() {
         let v = |text| version(text).unwrap();
         assert!(v("0.10.0") > v("0.9.9"));
