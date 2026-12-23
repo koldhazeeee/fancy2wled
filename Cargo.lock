@@ -138,7 +138,7 @@ dependencies = [
 
 [[package]]
 name = "fwb-app"
-version = "0.7.1-dev"
+version = "0.7.1"
 dependencies = [
  "ed25519-dalek",
  "flate2",
@@ -150,14 +150,14 @@ dependencies = [
 
 [[package]]
 name = "fwb-core"
-version = "0.7.1-dev"
+version = "0.7.1"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "fwb-e2e"
-version = "0.7.1-dev"
+version = "0.7.1"
 dependencies = [
  "fwb-core",
  "serde_json",
@@ -166,7 +166,7 @@ dependencies = [
 
 [[package]]
 name = "fwb-host"
-version = "0.7.1-dev"
+version = "0.7.1"
 dependencies = [
  "fwb-app",
  "fwb-core",

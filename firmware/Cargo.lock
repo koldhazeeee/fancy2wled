@@ -778,7 +778,7 @@ dependencies = [
 
 [[package]]
 name = "fwb-app"
-version = "0.7.1-dev"
+version = "0.7.1"
 dependencies = [
  "ed25519-dalek",
  "flate2",
@@ -790,14 +790,14 @@ dependencies = [
 
 [[package]]
 name = "fwb-core"
-version = "0.7.1-dev"
+version = "0.7.1"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "fwb-firmware"
-version = "0.7.1-dev"
+version = "0.7.1"
 dependencies = [
  "embuild",
  "esp-idf-svc",
