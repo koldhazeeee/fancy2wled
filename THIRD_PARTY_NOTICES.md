@@ -12,6 +12,9 @@ versions are pinned in [firmware/Cargo.toml](firmware/Cargo.toml) and [firmware/
 | [Rust standard library](https://github.com/rust-lang/rust) | 1.100 (Espressif's build) | MIT (or Apache-2.0) | the language's own library |
 | [esp-idf-svc, esp-idf-hal, esp-idf-sys](https://github.com/esp-rs/esp-idf-svc) | 0.54.2, 0.48.0, 0.39.0 | MIT (or Apache-2.0) | ESP-IDF from Rust |
 | [serde](https://serde.rs/), [serde_json](https://github.com/serde-rs/json) | 1.0 | MIT (or Apache-2.0) | the JSON of the setup page's API, the config and the Govee commands |
+| [ed25519-dalek, curve25519-dalek](https://github.com/dalek-cryptography/curve25519-dalek) | 3.0 | BSD-3-Clause | checking a release's signature |
+| [sha2](https://github.com/RustCrypto/hashes) | 0.11 | MIT (or Apache-2.0) | checking a downloaded update |
+| Root certificates from [Mozilla's list](https://wiki.mozilla.org/CA), in ESP-IDF's certificate bundle | ESP-IDF 6.1.1 | MPL-2.0 | the secure connection to GitHub |
 | [libm](https://github.com/rust-lang/compiler-builtins) | 0.2.16 | MIT, with notices of the code it derives from | the colour mathematics |
 | Smaller Rust libraries those use | see the licence file | MIT, Apache-2.0, Zlib or Unlicense | |
 

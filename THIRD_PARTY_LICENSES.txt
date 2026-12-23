@@ -6838,6 +6838,8 @@ Rust libraries (crates) and their copyright holders
 
 atomic-waker 1.1.2 (Apache-2.0 OR MIT)
     Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
+block-buffer 0.12.3 (MIT OR Apache-2.0)
+    Copyright (c) 2018-2025 The RustCrypto Project Developers
 byteorder 1.5.1 (Unlicense OR MIT)
     Copyright (c) 2015 Andrew Gallant
 cfg-if 1.0.5 (MIT OR Apache-2.0)
@@ -6848,6 +6850,16 @@ const_format 0.2.37 (Zlib)
     Copyright (c) 2020 Matias Rodriguez.
 critical-section 1.2.0 (MIT OR Apache-2.0)
     Copyright (c) 2022 The critical-section authors
+crypto-common 0.2.2 (MIT OR Apache-2.0)
+    Copyright (c) 2021-2026 RustCrypto Developers
+curve25519-dalek 5.1.0 (BSD-3-Clause)
+    Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.; Copyright (c) 2016-2021 Henry de Valence. All rights reserved.; Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
+digest 0.11.3 (MIT OR Apache-2.0)
+    Copyright (c) 2017-2025 RustCrypto Developers; Copyright (c) 2017 Artyom Pavlov
+ed25519 3.0.0 (Apache-2.0 OR MIT)
+    Copyright 2018-2022 RustCrypto Developers; Copyright (c) 2018-2026 RustCrypto Developers
+ed25519-dalek 3.0.0 (BSD-3-Clause)
+    Copyright (c) 2017-2019 isis agora lovecruft. All rights reserved.
 embassy-futures 0.1.2 (MIT OR Apache-2.0)
     Copyright (c) the embassy-futures authors
 embassy-sync 0.8.0 (MIT OR Apache-2.0)
@@ -6886,6 +6898,8 @@ hash32 0.3.1 (MIT OR Apache-2.0)
     Copyright (c) 2018 Jorge Aparicio
 heapless 0.9.4 (MIT OR Apache-2.0)
     Copyright (c) 2017 Jorge Aparicio
+hybrid-array 0.4.16 (MIT OR Apache-2.0)
+    Copyright (c) 2022-2026 The RustCrypto Project Developers
 itoa 1.0.19 (MIT OR Apache-2.0)
     Copyright (c) David Tolnay
 konst 0.2.20 (Zlib)
@@ -6912,8 +6926,16 @@ serde_core 1.0.230 (MIT OR Apache-2.0)
     Copyright (c) Erick Tryzelaar, David Tolnay
 serde_json 1.0.157 (MIT OR Apache-2.0)
     Copyright (c) the serde_json authors
+sha2 0.11.3 (MIT OR Apache-2.0)
+    Copyright (c) 2016-2026 The RustCrypto Project Developers; Copyright (c) 2016 Artyom Pavlov; Copyright (c) 2009-2013 Mozilla Foundation; Copyright (c) 2006-2009 Graydon Hoare
+signature 3.0.0 (Apache-2.0 OR MIT)
+    Copyright (c) 2018-2026 RustCrypto Developers
 stable_deref_trait 1.2.1 (MIT OR Apache-2.0)
     Copyright (c) 2017 Robert Grosse
+subtle 2.6.1 (BSD-3-Clause)
+    Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence. All rights reserved.; Copyright (c) 2016-2024 Isis Agora Lovecruft. All rights reserved.
+typenum 1.20.1 (MIT OR Apache-2.0)
+    Copyright 2014 Paho Lurie-Gregg; Copyright (c) 2014 Paho Lurie-Gregg
 uncased 0.9.10 (MIT OR Apache-2.0)
     Copyright (c) 2020 Sergio Benitez
 void 1.0.2 (MIT)
@@ -7203,8 +7225,8 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER I
 OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ======================================================================================================================
-BSD 3-clause licence: wpa_supplicant (Copyright (c) 2002-2022 Jouni Malinen and contributors) and the TLSF
-memory allocator (Copyright (c) 2006-2016 Matthew Conte)
+BSD 3-clause licence: wpa_supplicant (Copyright (c) 2002-2022 Jouni Malinen and contributors), the TLSF memory
+allocator (Copyright (c) 2006-2016 Matthew Conte) and the Rust libraries above under BSD-3-Clause
 ======================================================================================================================
 
 Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
@@ -7224,6 +7246,13 @@ SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PRO
 SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
 WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+======================================================================================================================
+Root certificates: Mozilla's list as carried by ESP-IDF, under the Mozilla Public License 2.0
+(https://mozilla.org/MPL/2.0/); the source is components/mbedtls/esp_crt_bundle in ESP-IDF
+======================================================================================================================
+
+
 
 ======================================================================================================================
 Zlib licence: const_format, konst, konst_macro_rules

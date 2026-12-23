@@ -2,7 +2,19 @@
 
 After the first USB install you update the board from its setup page, without a cable. It is **off until you set an update password and switch updates on**.
 
-## Update
+## Update from the internet (from 0.7.0)
+
+1. Setup page, **Device** tab, *Firmware updates*: set an update password and allow updates, as for an upload (below).
+2. Press **Check for updates**. If there is a newer release, its version is shown.
+3. Enter the update password and press **Update to ...**. The board downloads the file, installs it and restarts.
+
+**Check by itself every 12 hours** is off unless you tick it. It waits while the lights are following the picture, and only tells you: nothing is ever
+installed without you.
+
+The board asks GitHub (`github.com` and the addresses it sends downloads to) over HTTPS, and GitHub sees your public IP address, as for any visit.
+**Nothing is fetched unless you press the button or tick the box.** For a board you keep off the internet, upload the file by hand.
+
+## Upload a file
 
 1. Download `fancy2wled-atoms3-<version>.bin` from the project's GitHub *Releases* page. **Not** the `-install.bin` file: that one is for a new board over USB,
    and the setup page refuses it. `SHA256SUMS.txt` has the checksums.
@@ -18,6 +30,13 @@ To change the password later you need the current one. A config file you import 
 
 **Forgot the password?** Switching updates off needs no password, but changing the password does. To start over, hold the board's button for 8 seconds (a factory
 reset: it clears the Wi-Fi and every setting, the update password included).
+
+## How a release from the internet is checked
+
+Each release carries `update.json` (version, size and SHA-256 of the update file) and `update.json.sig`, its Ed25519 signature. The private key is kept by
+the maintainer, not on GitHub; the public half is built into the firmware. The board installs only if the signature is that key's, the version is newer
+than its own, and what it downloads has exactly that size and SHA-256. So a damaged download is refused, and so is a file put into a release by someone
+who got into the GitHub account. It cannot protect against a build that was already tampered with before it was signed.
 
 ## A new board, or one that no longer starts
 
@@ -56,6 +75,8 @@ If a firmware is confirmed and still misbehaves, upload an earlier release's fil
 
 * While an update is written the lights are handed back, nothing is streamed and the board's LED is magenta; Home Assistant's *State* shows
   *updating firmware*. The board restarts by itself afterwards.
+* `GET /api/update` returns `{supported, auto, current, available, state, done, size, checkedAgoS, error}`; `POST /api/update/check` and
+  `POST /api/update/install` (`{"password": ...}`) start the work, which the board does on its own.
 * `GET /api/ota` returns `{enabled, passSet, version, slot, imageState, maxBytes, rolledBack, busy}` (no secrets). `POST /api/ota` is the upload.
 * The check of the file is in `crates/fwb-core/src/image.rs`.
 * The slots are `app0` and `app1`, 3264 KB each ([firmware/partitions.csv](../firmware/partitions.csv)); the firmware is about 1.9 MB.

@@ -131,8 +131,10 @@ def main():
             read(os.path.join(libm, "LICENSE.txt")))
     section("MIT licence: the Rust libraries above that offer it, and the Rust standard library\n"
             "(Copyright (c) The Rust Project Developers)", MIT)
-    section("BSD 3-clause licence: wpa_supplicant (Copyright (c) 2002-2022 Jouni Malinen and contributors) and the TLSF\n"
-            "memory allocator (Copyright (c) 2006-2016 Matthew Conte)", BSD3)
+    section("BSD 3-clause licence: wpa_supplicant (Copyright (c) 2002-2022 Jouni Malinen and contributors), the TLSF memory\n"
+            "allocator (Copyright (c) 2006-2016 Matthew Conte) and the Rust libraries above under BSD-3-Clause", BSD3)
+    section("Root certificates: Mozilla's list as carried by ESP-IDF, under the Mozilla Public License 2.0\n"
+            "(https://mozilla.org/MPL/2.0/); the source is components/mbedtls/esp_crt_bundle in ESP-IDF", "")
     section("Zlib licence: const_format, konst, konst_macro_rules", ZLIB)
 
     with open(OUT, "w", encoding="ascii", newline="\n") as f:

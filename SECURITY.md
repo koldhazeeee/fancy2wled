@@ -28,6 +28,10 @@ Another website cannot use your browser to reach the relay (from 0.6.0): a chang
 answers only under its IP address or a home network name, and the searches and questions to devices need the header `X-Fwb-Page`, which the setup page sends.
 This stops web pages, not programs: any program on your network can send all of that.
 
+**Contact with the internet** (from 0.7.0): the board asks GitHub for a newer release only when you press *Check for updates*, or every 12 hours if you
+tick that box (off by default). It installs one only with your update password, only over HTTPS, and only if it is signed with the project's release
+key, which is not kept on GitHub ([docs/OTA.md](docs/OTA.md)).
+
 ## What to do about it
 
 * **Keep it on a network you trust**, ideally a separate IoT network or VLAN that guests and your less trusted devices cannot reach.

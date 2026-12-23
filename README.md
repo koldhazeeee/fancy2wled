@@ -30,7 +30,8 @@ your lights and no PC has to stay on.
   *Only accept this box*, locks it to the box's address; if the box later gets a new address the page tells you and offers to follow it.
 * **Knows why it restarted**: the setup page and the diagnostics file say whether the board last started from power, a restart, a crash, a watchdog or a brownout.
 * **Govee lights too**: a target can be a Govee light on your network (LAN control), followed per segment like a WLED strip ([docs/GOVEE.md](docs/GOVEE.md)).
-* **Updates over Wi-Fi**: after the first USB install, upload the new firmware file on the setup page. Off until you set an update password;
+* **Updates over Wi-Fi**: after the first USB install, press **Check for updates** on the setup page and update with a click (only releases signed by the
+  project are installed), or upload the file yourself and keep the board off the internet. Off until you set an update password;
   a new firmware that fails to start is undone by the board itself ([Updating](#updating)).
 * **Follows the TV's power**: the Sync Box sends no TV-off signal, but its picture goes completely black when the TV is switched off (including by CEC). After
   a delay you choose (15 s by default) the WLEDs are handed back to how they were, or switched off, and they return with the first colour. Home Assistant gets a *TV on* sensor.
@@ -139,7 +140,10 @@ The board's button: **tap it** to turn the sync on / off (the LED flashes green 
 
 ## Updating
 
-On the setup page, **Device** tab, *Firmware updates*: set an **update password** if you have not (8 to 64 characters), tick *Allow firmware updates over
+From 0.7.0 the board can fetch the update itself: **Device** tab, *Firmware updates*, **Check for updates**, then **Update to ...** with your update
+password ([how it is checked](docs/OTA.md)). A tick box makes it look every 12 hours; nothing is fetched from the internet otherwise.
+
+To upload a file instead: **Device** tab, *Firmware updates*: set an **update password** if you have not (8 to 64 characters), tick *Allow firmware updates over
 Wi-Fi*, choose `fancy2wled-atoms3-<version>.bin` from the [Releases page](https://github.com/koldhazeeee/fancy2wled/releases) (**not** the `-install.bin`
 one) and press **Update firmware**. Your settings are kept. A new firmware has to run for 45 seconds before the board keeps it; if it restarts before that,
 the previous one comes back by itself. `SHA256SUMS.txt` on the release has the checksums.
@@ -331,8 +335,17 @@ before every commit, install the hook once with `cp tools/git-hooks/pre-commit .
 the pictures in `docs/images` from the real page running against that fake relay, with made-up sample data.
 
 **Releases.** Set the version in `Cargo.toml` and `firmware/Cargo.toml`, give it a section in `CHANGELOG.md`, commit, then
-`git tag v<version> && git push origin v<version>`. The `release` workflow runs all of CI and publishes the files that run built:
-`fancy2wled-atoms3-<version>.bin` (update), `fancy2wled-atoms3-<version>-install.bin` (first install over USB) and `SHA256SUMS.txt`.
+`git tag v<version> && git push origin v<version>`. The `release` workflow runs all of CI and makes a **draft** release with the files that run built:
+`fancy2wled-atoms3-<version>.bin` (update), `fancy2wled-atoms3-<version>-install.bin` (first install over USB), `update.json` and `SHA256SUMS.txt`.
+Then sign it and publish it, on your own computer (needs the GitHub CLI):
+
+```
+cargo +esp run --manifest-path release-tool/Cargo.toml -- sign v<version>
+```
+
+The key is made once with `... -- keygen`, which writes the public half to `crates/fwb-app/release-key.pub` (commit it) and the private half, encrypted
+with your passphrase, to `.fancy2wled/release-key.pem` in your home folder. **Back up that file and remember the passphrase**: without them no board can
+be sent another update from the internet. (On Linux or macOS, leave out `+esp`.)
 
 ## How it works
 

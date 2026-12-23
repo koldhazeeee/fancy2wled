@@ -4,6 +4,19 @@ What changed in each release, written for someone deciding whether to update. Up
 default). Anything you may want to check after updating is marked **After updating**. The full list of commits is on the
 repository's releases page.
 
+## 0.7.0 - unreleased
+
+The board can update itself from the project's releases, so there is no file to download first.
+
+* New: **Check for updates** on the setup page (Device tab, *Firmware updates*). If a newer release is there, **Update to ...** downloads it and installs
+  it, with your update password, and the same rollback as an upload.
+* New: **Check by itself every 12 hours** (off unless you tick it). The check waits while the lights are following the picture.
+* Only a release **signed by the project** is installed: the signing key is not on GitHub, so a file swapped there is refused.
+* Nothing is fetched from the internet unless you press the button or tick the box. Uploading a file by hand works as before, for a board you keep off
+  the internet.
+
+**After updating:** this version has to be uploaded by hand once; the button works from then on.
+
 ## 0.6.0 - 2026-12-22
 
 The firmware has been rewritten in Rust. Update from the setup page as usual (*Firmware updates*, `fancy2wled-atoms3-0.6.0.bin`): your settings,
