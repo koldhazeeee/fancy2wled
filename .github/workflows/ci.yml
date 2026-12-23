@@ -70,6 +70,9 @@ jobs:
         with: { python-version: '3.12' }
       # Espressif's Xtensa Rust, the version in docs/rust-port/PLAN.md
       - uses: esp-rs/xtensa-toolchain@v1.7.0
+        # the installer asks GitHub which version to fetch; unsigned-in, a shared runner is soon over GitHub's limit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         with:
           version: '1.100.0.0'
           buildtargets: esp32s3
