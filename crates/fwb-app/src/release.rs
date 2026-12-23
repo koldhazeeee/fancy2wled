@@ -39,7 +39,9 @@ pub fn version(text: &str) -> Option<Version> {
         digits.then(|| part.parse::<u32>().ok()).flatten()
     };
     let numbers = [next()?, next()?, next()?];
-    (parts.next().is_none() && suffix != Some("")).then_some(Version {
+    // it ends up in a file name and an address
+    let word = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.');
+    (parts.next().is_none() && suffix.is_none_or(word)).then_some(Version {
         numbers,
         released: suffix.is_none(),
     })
@@ -196,7 +198,19 @@ mod tests {
         assert!(v("0.7.0") > v("0.7.0-dev"));
         assert!(v("0.7.0-dev") > v("0.6.0"));
         assert_eq!(v("0.7.0"), v("0.7.0"));
-        for bad in ["", "1", "1.2", "1.2.3.4", "1.2.x", "v1.2.3", "1.2.3-", "1..3", "+1.2.3"] {
+        for bad in [
+            "",
+            "1",
+            "1.2",
+            "1.2.3.4",
+            "1.2.x",
+            "v1.2.3",
+            "1.2.3-",
+            "1..3",
+            "+1.2.3",
+            "1.2.3-../x",
+            "1.2.3-a b",
+        ] {
             assert_eq!(version(bad), None, "{bad}");
         }
     }

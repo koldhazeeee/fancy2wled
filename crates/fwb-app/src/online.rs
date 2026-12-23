@@ -122,6 +122,12 @@ impl Online {
         lock(&self.state).found.clone()
     }
 
+    /// An install has been asked for, is running, or has put its image in place.
+    pub(crate) fn installing(&self) -> bool {
+        let state = lock(&self.state);
+        state.task == Task::Install || state.installed
+    }
+
     pub(crate) fn busy(&self) -> bool {
         lock(&self.state).task != Task::Idle
     }

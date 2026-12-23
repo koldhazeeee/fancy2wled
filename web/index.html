@@ -1063,7 +1063,7 @@ input[type=range].wide{width:100%}
       var pr=problems();if(pr){msg('<span class="err">'+pr+'</span>');return;}
       var b=gather();b.preview=true;
       try{await j('/api/config',b);msg('<span class="mut">Live preview. Press Save to keep these settings.</span>');}
-      catch(e){msg('<span class="err">'+e.message+'</span>');}
+      catch(e){msg('<span class="err">'+esc(e.message)+'</span>');}
     },350);
   }
   document.querySelectorAll('[data-live]').forEach(function(e){e.addEventListener('input',changed);e.addEventListener('change',changed);});
@@ -1094,7 +1094,7 @@ input[type=range].wide{width:100%}
     l.title='Double-click to put this back to its default';
     l.addEventListener('dblclick',function(){setField(id,LOOK_DEFAULTS[id]);changed();});
   });
-  async function previewWith(look){var b=gather();if(look)b.look=Object.assign({},b.look,look);b.preview=true;try{await j('/api/config',b);}catch(e){msg('<span class="err">'+e.message+'</span>');}}
+  async function previewWith(look){var b=gather();if(look)b.look=Object.assign({},b.look,look);b.preview=true;try{await j('/api/config',b);}catch(e){msg('<span class="err">'+esc(e.message)+'</span>');}}
   async function revertPreview(){try{await j('/api/config',{revert:true});}catch(e){}}
   $('kTry').addEventListener('change',function(){
     show('cmpRow',this.checked);
@@ -1191,7 +1191,7 @@ input[type=range].wide{width:100%}
       $('fSize').value=fSizeMem[isGovee()?'govee':'wled'];
       finder=true;show('fBox',true);show('fOpen',false);$('fPos').value=Math.min(num('wStart',0),Math.max(0,tot-1));finderSend();
       finderBeat=setInterval(function(){finderSend();},10000);       // keep the session alive
-    }catch(e){msg('<span class="err">'+e.message+'</span>');}
+    }catch(e){msg('<span class="err">'+esc(e.message)+'</span>');}
   };
   $('fAlt').onclick=function(){altMode=!altMode;$('fAlt').textContent=altMode?ALT_OFF:ALT_ON;finderSend();};
   async function finderStop(){
@@ -1219,7 +1219,7 @@ input[type=range].wide{width:100%}
     var pr=problems();if(pr){msg('<span class="err">'+pr+'</span>');return;}
     msg('Saving...');
     try{await j('/api/config',gather());await load();msg('<span class="ok">Saved.</span>');}
-    catch(e){msg('<span class="err">'+e.message+'</span>');}
+    catch(e){msg('<span class="err">'+esc(e.message)+'</span>');}
   };
   $('test').onclick=async function(){
     if(testing){testing=false;$('test').textContent='Start rainbow test';try{await j('/api/test',{pattern:'off',target:sel});}catch(e){}msg('');return;}
@@ -1230,7 +1230,7 @@ input[type=range].wide{width:100%}
       await j('/api/test',{pattern:'rainbow',seconds:3600,target:sel});
       testing=true;$('test').textContent='Stop rainbow test';try{localStorage.setItem('fwbRainbow','1');}catch(e){}
       msg('Rainbow running: red at the TV\'s left edge to violet at its right edge. Change any setting and it updates live. Press Save to keep it.');
-    }catch(e){msg('<span class="err">'+e.message+'</span>');}
+    }catch(e){msg('<span class="err">'+esc(e.message)+'</span>');}
   };
   /* ---------------------------------------------------------------- targets */
   async function stopEverything(){
@@ -1246,13 +1246,13 @@ input[type=range].wide{width:100%}
   $('tAdd').onclick=async function(){
     if(dirty&&!confirm('Discard the changes you have not saved?'))return;
     try{await stopEverything();var c=await j('/api/targets',{action:'add'});sel=c.targets.length-1;totalLeds=0;setCfg(c);status();msg('<span class="ok">Added. Give it a WLED address and a name, then Save.</span>');}
-    catch(e){msg('<span class="err">'+e.message+'</span>');}
+    catch(e){msg('<span class="err">'+esc(e.message)+'</span>');}
   };
   $('tDel').onclick=async function(){
     var nm=$('tName').value||('target '+(sel+1));
     if(!confirm('Remove '+nm+'? Its settings are deleted and its WLED is handed back.'))return;
     try{await stopEverything();var c=await j('/api/targets',{action:'remove',index:sel});if(sel>=c.targets.length)sel=c.targets.length-1;totalLeds=0;setCfg(c);status();msg('<span class="ok">Removed.</span>');}
-    catch(e){msg('<span class="err">'+e.message+'</span>');}
+    catch(e){msg('<span class="err">'+esc(e.message)+'</span>');}
   };
   $('diagBtn').onclick=async function(){
     try{
@@ -1265,7 +1265,7 @@ input[type=range].wide{width:100%}
   };
   $('syncBtn').onclick=async function(){
     var on=$('syncBtn').getAttribute('data-enabled')==='1';
-    try{await j('/api/config',{relay:{enabled:!on}});await status();}catch(e){msg('<span class="err">'+e.message+'</span>');}
+    try{await j('/api/config',{relay:{enabled:!on}});await status();}catch(e){msg('<span class="err">'+esc(e.message)+'</span>');}
   };
   $('mqSave').onclick=async function(){
     var m={enabled:$('mqOn').checked,host:$('mqHost').value.trim(),port:num('mqPort',1883),user:$('mqUser').value.trim(),base:$('mqBase').value.trim(),discovery:$('mqDisc').value.trim(),perf:$('mqPerf').checked,ambient:$('mqAmb').value};

@@ -249,7 +249,7 @@ dependencies = [
 
 [[package]]
 name = "fwb-app"
-version = "0.7.0"
+version = "0.7.1-dev"
 dependencies = [
  "ed25519-dalek",
  "flate2",
@@ -261,7 +261,7 @@ dependencies = [
 
 [[package]]
 name = "fwb-core"
-version = "0.7.0"
+version = "0.7.1-dev"
 dependencies = [
  "libm",
 ]
@@ -275,6 +275,7 @@ dependencies = [
  "getrandom",
  "pkcs8",
  "rpassword",
+ "serde_json",
  "sha2",
 ]
 

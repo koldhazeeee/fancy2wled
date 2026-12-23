@@ -6,6 +6,11 @@ on:
     branches: ['**']
   pull_request:
   workflow_call:
+    inputs:
+      clean:
+        description: Build the firmware with nothing kept from earlier runs
+        type: boolean
+        default: false
 # the jobs only read the repository (release.yml, which publishes, asks for more for itself)
 permissions:
   contents: read
@@ -13,10 +18,10 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with: { python-version: '3.12' }
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: '24' }
       - name: Sources are plain ASCII, and hold no real device addresses
         run: node test/test_lint.js
@@ -39,7 +44,7 @@ jobs:
   rust:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # the version and components come from rust-toolchain.toml
       - run: rustup toolchain install
       - run: cargo fmt --all --check
@@ -65,32 +70,46 @@ jobs:
   rust-firmware:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with: { python-version: '3.12' }
-      # Espressif's Xtensa Rust, the version in docs/rust-port/PLAN.md
-      - uses: esp-rs/xtensa-toolchain@v1.7.0
-        # the installer asks GitHub which version to fetch; unsigned-in, a shared runner is soon over GitHub's limit
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        with:
-          version: '1.100.0.0'
-          buildtargets: esp32s3
-          ldproxy: true
+      # This job builds the files that get signed and put on people's boards, so what runs here is fixed: exact versions,
+      # checked downloads, and for a release nothing kept from earlier runs.
       # ESP-IDF and its compilers (about 1 GB) and what was built from them
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: ${{ !inputs.clean }}
         with:
           path: |
             ~/.espressif
             ~/.cargo/bin/espflash
+            ~/.cargo/bin/ldproxy
             firmware/target
           key: fw-${{ runner.os }}-${{ hashFiles('firmware/Cargo.toml', 'firmware/Cargo.lock', 'firmware/sdkconfig.defaults', 'firmware/.cargo/config.toml') }}
-      - name: espflash, which makes the firmware files
+      # Espressif's Xtensa Rust, the version in docs/rust-port/PLAN.md, installed with its own installer
+      - name: Espressif's Rust toolchain
+        env:
+          # the installer asks GitHub about the version; unsigned-in, a shared runner is soon over GitHub's limit
+          GITHUB_TOKEN: ${{ github.token }}
+          ESPUP_EXPORT_FILE: ${{ runner.temp }}/export-esp.sh
         run: |
-          [ -x ~/.cargo/bin/espflash ] && exit 0
-          sudo apt-get update && sudo apt-get install -y libudev-dev
+          curl -fsSL -o "$RUNNER_TEMP/espup.zip" https://github.com/esp-rs/espup/releases/download/v0.19.0/espup-x86_64-unknown-linux-gnu.zip
+          echo "e7ebeaa9085a9a4c0d4eedb6cd4d6e030d9a17c64c3534004f7b444dc5212a5e  $RUNNER_TEMP/espup.zip" | sha256sum -c -
+          unzip -o "$RUNNER_TEMP/espup.zip" -d "$RUNNER_TEMP/espup"
+          chmod +x "$RUNNER_TEMP/espup/espup"
+          "$RUNNER_TEMP/espup/espup" install --targets esp32s3 --toolchain-version 1.100.0.0
+          source "$ESPUP_EXPORT_FILE"
+          echo "$PATH" >> "$GITHUB_PATH"
+          echo "LIBCLANG_PATH=${LIBCLANG_PATH}" >> "$GITHUB_ENV"
+          echo "CLANG_PATH=${CLANG_PATH}" >> "$GITHUB_ENV"
+      # from crates.io, which cargo checks against its index: ldproxy links the firmware, espflash makes the files
+      - name: ldproxy and espflash
+        run: |
           rustup toolchain install
-          cargo install espflash --version 4.7.0 --locked
+          [ -x ~/.cargo/bin/ldproxy ] || cargo install ldproxy --version 0.3.5 --locked
+          if [ ! -x ~/.cargo/bin/espflash ]; then
+            sudo apt-get update && sudo apt-get install -y libudev-dev
+            cargo install espflash --version 4.7.0 --locked
+          fi
       - run: cargo fmt --check
         working-directory: firmware
       - run: cargo clippy --release --locked -- -D warnings
@@ -105,7 +124,7 @@ jobs:
           cargo run -q -p fwb-core --example check_image --locked -- $(ls firmware/out/*.bin | grep -v -- -install)
       - name: Firmware size
         run: python tools/check_size.py --partitions firmware/partitions.csv $(ls firmware/out/*.bin | grep -v -- -install)
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: firmware-rust
           path: firmware/out/

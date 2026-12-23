@@ -477,7 +477,14 @@ fn a_newer_signed_release_is_found_and_installed() {
     assert_eq!((wrong.status, error(&wrong).as_str()), (401, "Wrong update password."));
     assert_eq!(board.post_update("install", "").status, 401);
     assert_eq!(board.post_update("install", PASSWORD).status, 200);
+    // from now until the restart, no upload gets in beside it
+    let beside = board.upload(&Flash::default(), PASSWORD, &image(false));
+    assert_eq!(
+        (beside.status, error(&beside).as_str()),
+        (409, "An update is already running.")
+    );
     assert!(board.work(&internet, &flash, false, 101_000), "restarts");
+    assert_eq!(board.upload(&Flash::default(), PASSWORD, &image(false)).status, 409);
     assert_eq!(*flash.written.lock().unwrap(), image(false));
     assert!(*flash.finished.lock().unwrap());
     assert!(board.relay.lock().unwrap().updating(), "the lights stay handed back");

@@ -217,6 +217,11 @@ async function cdp(wsUrl) {
     check('ota: after a good upload the page says it is installing', dev.state.uploaded === 150000 && /installing it and restarting|Updated/.test(await text('otaMsg')), await text('otaMsg'));
     await sleep(5200);
     check('ota: then it waits for the board and reports the new firmware', /back online with firmware mock/.test(await text('otaMsg')) && (await ota("document.getElementById('otaGo').disabled")) === false, await text('otaMsg'));
+    // a refusal is shown as text, whatever is in it
+    dev.state.refuseTargets = '<img id="msgProbe" src="x" onerror="window.__msg=1"> no';
+    await ota("window.confirm=function(){return true;}; document.getElementById('tAdd').click(); 1"); await sleep(700);
+    check('a refusal carrying markup is shown as text', (await ota("!document.getElementById('msgProbe') && window.__msg === undefined")) === true && /msgProbe/.test(await text('saveMsg')), await text('saveMsg'));
+    dev.state.refuseTargets = '';
     // ---- the same card, updating from the project's releases
     check('releases: nothing checked yet, nothing offered', /Not checked yet/.test(await text('relState')) && (await hidden('relForm')) && (await hidden('navDevBadge')), await text('relState'));
     dev.state.relNext = { available: '9.9.9', checkedAgoS: 2 };

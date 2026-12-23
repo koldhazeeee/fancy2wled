@@ -36,7 +36,9 @@ reset: it clears the Wi-Fi and every setting, the update password included).
 Each release carries `update.json` (version, size and SHA-256 of the update file) and `update.json.sig`, its Ed25519 signature. The private key is kept by
 the maintainer, not on GitHub; the public half is built into the firmware. The board installs only if the signature is that key's, the version is newer
 than its own, and what it downloads has exactly that size and SHA-256. So a damaged download is refused, and so is a file put into a release by someone
-who got into the GitHub account. It cannot protect against a build that was already tampered with before it was signed.
+who got into the GitHub account. Before signing, the tool also checks that every file in the draft is the one the release workflow built from the commit
+the maintainer's own tag names, so a file swapped before signing is refused too. It cannot protect against a change to the source that was committed and
+tagged, or a compromised build tool: the versions of those are fixed in `.github/workflows/ci.yml`.
 
 ## A new board, or one that no longer starts
 

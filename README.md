@@ -337,7 +337,8 @@ the pictures in `docs/images` from the real page running against that fake relay
 **Releases.** Set the version in `Cargo.toml` and `firmware/Cargo.toml`, give it a section in `CHANGELOG.md`, commit, then
 `git tag v<version> && git push origin v<version>`. The `release` workflow runs all of CI and makes a **draft** release with the files that run built:
 `fancy2wled-atoms3-<version>.bin` (update), `fancy2wled-atoms3-<version>-install.bin` (first install over USB), `update.json` and `SHA256SUMS.txt`.
-Then sign it and publish it, on your own computer (needs the GitHub CLI):
+Then sign it and publish it, on your own computer (needs git and the GitHub CLI, and the tag you pushed). The tool fetches what the workflow built from
+the tagged commit and signs nothing if the draft's files differ:
 
 ```
 cargo +esp run --manifest-path release-tool/Cargo.toml -- sign v<version>

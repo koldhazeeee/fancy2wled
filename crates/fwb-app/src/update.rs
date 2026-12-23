@@ -225,7 +225,8 @@ impl<S: Store> Server<'_, S> {
         if total < HEAD_LEN {
             return refuse(400, "That file is too small to be a firmware image.");
         }
-        if self.relay().updating() {
+        // (the download does not hold the lights until it has seen firmware arrive)
+        if self.relay().updating() || self.online.installing() {
             return refuse(409, "An update is already running.");
         }
         Ok(())

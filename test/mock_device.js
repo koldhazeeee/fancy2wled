@@ -152,6 +152,7 @@ function createDevice(opts) {
           state.rel = { available: state.rel.available, state: 'installing', done: 400, size: 1000 };
           return json(res, 200, {});
         }
+        if (p === '/api/targets' && state.refuseTargets) return json(res, 400, { error: state.refuseTargets });
         if (p === '/api/config') {
           if (d.revert) { state.reverts = (state.reverts || 0) + 1; return json(res, 200, state.cfg); }   // like the board: back to the saved settings
           state.lastConfigPost = d;

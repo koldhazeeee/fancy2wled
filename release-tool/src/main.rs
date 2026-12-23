@@ -3,7 +3,8 @@
 //!
 //! ```text
 //! keygen          make the key pair (once)
-//! sign v1.2.3     check the draft release CI made, sign it and publish it (needs the GitHub CLI, `gh`)
+//! sign v1.2.3     check that the draft release holds what CI built from the tag, sign it and publish it
+//!                 (needs git and the GitHub CLI, `gh`)
 //! ```
 
 use std::fs;
@@ -88,39 +89,155 @@ fn sign(key: &SigningKey, public: &str, tag: &str, description: &[u8], image: &[
     Ok(signature)
 }
 
-fn gh(arguments: &[&str]) -> Res<()> {
-    let status = Command::new("gh")
+/// The name the release workflow keeps the files it built under.
+const ARTIFACT: &str = "firmware-rust";
+/// What a release may hold besides the built files.
+const ALSO_IN_A_RELEASE: [&str; 4] = [
+    "LICENSE",
+    "THIRD_PARTY_LICENSES.txt",
+    "THIRD_PARTY_NOTICES.md",
+    "update.json.sig",
+];
+
+/// Runs `git` or `gh` in the repository and returns what it printed.
+fn run(program: &str, arguments: &[&str]) -> Res<String> {
+    let output = Command::new(program)
         .args(arguments)
-        .status()
-        .map_err(|e| format!("the GitHub CLI (gh) could not be started: {e}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("gh {} failed", arguments.join(" ")).into())
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .stderr(std::process::Stdio::inherit())
+        .output()
+        .map_err(|e| format!("{program} could not be started: {e}"))?;
+    if !output.status.success() {
+        return Err(format!("{program} {} failed", arguments.join(" ")).into());
     }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
-/// Fetches the draft release's description and image, signs, uploads the signature and publishes.
+fn text(path: &Path) -> Res<&str> {
+    path.to_str().ok_or_else(|| "a folder's name is not text".into())
+}
+
+/// The names of the files the release workflow builds for a version.
+fn built_files(version: &str) -> Res<[String; 4]> {
+    let image = release::image_name(version);
+    let stem = image
+        .strip_suffix(".bin")
+        .ok_or("the image's name does not end in .bin")?;
+    let install = format!("{stem}-install.bin");
+    Ok([image, install, "update.json".to_owned(), "SHA256SUMS.txt".to_owned()])
+}
+
+/// The successful run that built `commit`, out of `gh run list`'s answer.
+fn run_for(runs: &str, commit: &str) -> Option<u64> {
+    let runs: serde_json::Value = serde_json::from_str(runs).ok()?;
+    runs.as_array()?
+        .iter()
+        .find(|run| {
+            run.get("headSha").and_then(serde_json::Value::as_str) == Some(commit)
+                && run.get("conclusion").and_then(serde_json::Value::as_str) == Some("success")
+        })?
+        .get("databaseId")?
+        .as_u64()
+}
+
+/// A file in the release that is neither built by the workflow nor expected beside those.
+fn unexpected<'a>(assets: &'a str, built: &[String]) -> Option<&'a str> {
+    assets
+        .lines()
+        .map(str::trim)
+        .find(|name| !name.is_empty() && !built.iter().any(|b| b == name) && !ALSO_IN_A_RELEASE.contains(name))
+}
+
+/// Every one of the release's files is, byte for byte, the one the workflow built.
+fn same_as_built(release_folder: &Path, built_folder: &Path, names: &[String]) -> Res<()> {
+    for name in names {
+        let offered = fs::read(release_folder.join(name)).map_err(|e| format!("{name} in the release: {e}"))?;
+        let built = fs::read(built_folder.join(name)).map_err(|e| format!("{name} from the workflow: {e}"))?;
+        if offered != built {
+            return Err(format!(
+                "{name} in the release is not the file the workflow built. Nothing was signed. Someone or something \
+                 changed it: delete the release and look at your GitHub account."
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+fn download_release(tag: &str, names: &[String], into: &Path) -> Res<()> {
+    let mut arguments = vec!["release", "download", tag, "--dir", text(into)?, "--clobber"];
+    for name in names {
+        arguments.push("--pattern");
+        arguments.push(name);
+    }
+    run("gh", &arguments).map(drop)
+}
+
+/// A new folder of its own, which nothing else can have filled beforehand.
+fn work_folder(tag: &str) -> Res<PathBuf> {
+    let mut random = [0; 8];
+    getrandom::fill(&mut random).map_err(|e| format!("no random numbers: {e}"))?;
+    let folder = std::env::temp_dir().join(format!("fancy2wled-sign-{tag}-{}", release::to_hex(&random)));
+    fs::create_dir(&folder)?;
+    Ok(folder)
+}
+
+/// Checks that the draft release holds exactly what CI built from the tagged commit, signs, uploads the signature and
+/// publishes.
 fn sign_release(tag: &str) -> Res<()> {
-    let version = tag.strip_prefix('v').filter(|v| release::version(v).is_some());
-    let image_name = release::image_name(version.ok_or("the tag has to look like v1.2.3")?);
-    let folder = std::env::temp_dir().join(format!("fancy2wled-sign-{tag}"));
-    fs::create_dir_all(&folder)?;
-    let folder_text = folder.to_str().ok_or("the temporary folder's name is not text")?;
-    gh(&[
-        "release",
-        "download",
-        tag,
-        "--dir",
-        folder_text,
-        "--clobber",
-        "--pattern",
-        "update.json",
-        "--pattern",
-        &image_name,
-    ])?;
-    let description = fs::read(folder.join("update.json"))?;
-    let image = fs::read(folder.join(&image_name))?;
+    let version = tag
+        .strip_prefix('v')
+        .filter(|v| release::version(v).is_some())
+        .ok_or("the tag has to look like v1.2.3")?;
+    let names = built_files(version)?;
+
+    // the commit of the tag as it is on this computer: moving the tag on GitHub changes nothing here
+    let commit = run("git", &["rev-parse", "--verify", &format!("{tag}^{{commit}}")])?;
+    let subject = run("git", &["log", "-1", "--format=%h %s", &commit])?;
+    let runs = run(
+        "gh",
+        &[
+            "run",
+            "list",
+            "--workflow",
+            "release.yml",
+            "--branch",
+            tag,
+            "--json",
+            "databaseId,headSha,conclusion",
+        ],
+    )?;
+    let built_by =
+        run_for(&runs, &commit).ok_or("no successful run of the release workflow built the commit your tag names")?;
+    let assets = run(
+        "gh",
+        &["release", "view", tag, "--json", "assets", "--jq", ".assets[].name"],
+    )?;
+    if let Some(name) = unexpected(&assets, &names) {
+        return Err(format!("the release holds {name}, which the workflow did not build. Nothing was signed.").into());
+    }
+
+    let folder = work_folder(tag)?;
+    let (offered, built) = (folder.join("release"), folder.join("built"));
+    download_release(tag, &names, &offered)?;
+    run(
+        "gh",
+        &[
+            "run",
+            "download",
+            &built_by.to_string(),
+            "--name",
+            ARTIFACT,
+            "--dir",
+            text(&built)?,
+        ],
+    )?;
+    same_as_built(&offered, &built, &names)?;
+
+    let [image_name, ..] = &names;
+    let description = fs::read(built.join("update.json"))?;
+    let image = fs::read(built.join(image_name))?;
+    println!("The release's files are the ones CI built from: {subject}");
     println!(
         "About to sign:\n  {}  {} bytes",
         String::from_utf8_lossy(&description).trim(),
@@ -133,11 +250,13 @@ fn sign_release(tag: &str) -> Res<()> {
     let signature = sign(&key, &public, tag, &description, &image)?;
     let signature_file = folder.join("update.json.sig");
     fs::write(&signature_file, signature)?;
-    let signature_text = signature_file
-        .to_str()
-        .ok_or("the temporary folder's name is not text")?;
-    gh(&["release", "upload", tag, signature_text, "--clobber"])?;
-    gh(&["release", "edit", tag, "--draft=false", "--latest"])?;
+    run("gh", &["release", "upload", tag, text(&signature_file)?, "--clobber"])?;
+    run("gh", &["release", "edit", tag, "--draft=false", "--latest"])?;
+
+    // once more, as people will now get them
+    let published = folder.join("published");
+    download_release(tag, &names, &published)?;
+    same_as_built(&published, &built, &names)?;
     fs::remove_dir_all(&folder)?;
     println!("{tag} is signed and published.");
     Ok(())
@@ -196,6 +315,48 @@ mod tests {
             make_key(&folder.join("other.pem"), &public, "a passphrase for tests").is_err(),
             "nor the public one"
         );
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn only_a_successful_run_of_the_tagged_commit_counts() {
+        let runs = r#"[{"databaseId":7,"headSha":"aaa","conclusion":"failure"},
+            {"databaseId":8,"headSha":"bbb","conclusion":"success"},
+            {"databaseId":9,"headSha":"aaa","conclusion":"success"}]"#;
+        assert_eq!(run_for(runs, "aaa"), Some(9));
+        assert_eq!(run_for(runs, "ccc"), None);
+        assert_eq!(run_for("not json", "aaa"), None);
+    }
+
+    #[test]
+    fn a_release_holding_anything_else_is_not_signed() {
+        let names = built_files("1.2.3").unwrap();
+        assert_eq!(names[1], "fancy2wled-atoms3-1.2.3-install.bin");
+        let expected =
+            "fancy2wled-atoms3-1.2.3.bin\nfancy2wled-atoms3-1.2.3-install.bin\nupdate.json\nSHA256SUMS.txt\nLICENSE\n";
+        assert_eq!(unexpected(expected, &names), None);
+        assert_eq!(
+            unexpected("update.json\nfaster-firmware.bin", &names),
+            Some("faster-firmware.bin")
+        );
+
+        let folder = folder("same");
+        let (offered, built) = (folder.join("release"), folder.join("built"));
+        for side in [&offered, &built] {
+            fs::create_dir(side).unwrap();
+            for name in &names {
+                fs::write(side.join(name), name).unwrap();
+            }
+        }
+        assert!(same_as_built(&offered, &built, &names).is_ok());
+        fs::write(offered.join(&names[1]), "swapped").unwrap();
+        let why = same_as_built(&offered, &built, &names).unwrap_err().to_string();
+        assert!(
+            why.starts_with("fancy2wled-atoms3-1.2.3-install.bin in the release is not"),
+            "{why}"
+        );
+        fs::remove_file(offered.join(&names[0])).unwrap();
+        assert!(same_as_built(&offered, &built, &names).is_err());
         fs::remove_dir_all(folder).unwrap();
     }
 

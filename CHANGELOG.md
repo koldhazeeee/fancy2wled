@@ -4,6 +4,15 @@ What changed in each release, written for someone deciding whether to update. Up
 default). Anything you may want to check after updating is marked **After updating**. The full list of commits is on the
 repository's releases page.
 
+## 0.7.1 - unreleased
+
+Tightening after a security review. Nothing found let anyone into a board.
+
+* Releases are built with exact, checked versions of the tools and nothing kept from earlier builds, and the signing tool signs only the files that
+  build made from the tagged commit.
+* Fix: a file upload is refused while an update from the internet is on its way.
+* Refusals shown on the setup page are always shown as text.
+
 ## 0.7.0 - 2026-12-22
 
 The board can update itself from the project's releases, so there is no file to download first.
