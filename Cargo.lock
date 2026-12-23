@@ -48,7 +48,7 @@ dependencies = [
 
 [[package]]
 name = "fwb-app"
-version = "0.6.0-dev"
+version = "0.6.0"
 dependencies = [
  "flate2",
  "fwb-core",
@@ -58,14 +58,14 @@ dependencies = [
 
 [[package]]
 name = "fwb-core"
-version = "0.6.0-dev"
+version = "0.6.0"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "fwb-e2e"
-version = "0.6.0-dev"
+version = "0.6.0"
 dependencies = [
  "fwb-core",
  "serde_json",
@@ -74,7 +74,7 @@ dependencies = [
 
 [[package]]
 name = "fwb-host"
-version = "0.6.0-dev"
+version = "0.6.0"
 dependencies = [
  "fwb-app",
  "fwb-core",

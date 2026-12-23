@@ -1,6 +1,7 @@
 # Compatibility contract: C++ <-> Rust
 
-What the Rust firmware must keep, so that a board can be updated over Wi-Fi, keep its settings, and be taken back.
+What the Rust firmware must keep, so that a board can be updated over Wi-Fi, keep its settings, and be taken back. The C++
+sources it names (`src/`, `include/`) were removed for 0.6.0: see the `v0.5.4` tag.
 
 ## Flash layout
 

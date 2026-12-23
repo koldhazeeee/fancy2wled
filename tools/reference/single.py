@@ -1,6 +1,6 @@
 """Reference implementation (independent of the C++) of the single-colour layout (a lamp or bulb that shows one colour), for the golden vectors in test/golden.txt.
 
-Mirrors singleColour / singleMask / singleUsage in include/core.h. The 24 zones are not equally big: each is the average over a window of the picture (docs/PROTOCOL.md):
+Mirrors singleColour / singleMask / singleUsage in crates/fwb-core. The 24 zones are not equally big: each is the average over a window of the picture (docs/PROTOCOL.md):
 the top and bottom rows look at bands 300 x 60 px, the side zones of the middle rows at strips 60 x 240 px and the inner zones of the middle rows at windows 300 x 240 px.
 An average over the picture weighs each zone by its window's area (relative to the 60 x 240 strips: 1.25, 1 and 5).
 

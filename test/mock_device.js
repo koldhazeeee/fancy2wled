@@ -7,9 +7,9 @@ const path = require('path');
 
 const WEB = path.join(__dirname, '..', 'web');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css' };
-const ROUTES = { '/': 'index.html', '/calibrate': 'calibrate.html', '/screen': 'screen.html', '/analysis.js': 'analysis.js', '/calibration.js': 'calibration.js', '/style.css': 'style.css' };
+const ROUTES = { '/': 'index.html', '/style.css': 'style.css' };
 
-const A = require('../web/analysis.js');       // the mapping code that is checked against the Python reference and the firmware
+const A = require('./mock_layout.js');
 
 // How many of a target's LEDs follow each of the 24 zones (what the firmware's zoneUsage() reports).
 // The firmware's sharpenTable(): 0 = smooth, 100 = every LED takes the zone it sits in, in between the change is squeezed into a narrower band.
@@ -55,7 +55,7 @@ function createDevice(opts) {
       look: { brightness: 1, gamma: 1, saturation: 1, smoothing: 0.5, boost: 0, boxSpeed: 40, motion: 0, adaptive: 0, snapCuts: false, fadeMs: 0, levels: 'sent', temperature: 0, vibrance: 0, flashLimit: 0, deadband: 0, blackCut: 0, dither: false, smoothOut: 100, fps: 30 }, box: { host: '' },
       ota: { enabled: false, passSet: false },
       relay: { enabled: true, tvOff: { mode: 'handback', seconds: 15 } }, security: { pagePass: false }, mqtt: { enabled: false, host: '', port: 1883, user: '', passSet: false, base: '', discovery: 'homeassistant', perf: false } },
-    screen: 'idle', calActive: false, maps: {}, test: null, total: opts.total || 600
+    calActive: false, maps: {}, test: null, total: opts.total || 600
   };
   // like the firmware, the first target is also available under its old names (wled / layout)
   const alias = () => { state.cfg.wled = state.cfg.targets[0].wled; state.cfg.layout = state.cfg.targets[0].layout; };
@@ -80,14 +80,13 @@ function createDevice(opts) {
         const targets = state.cfg.targets.map(t => ({ name: t.name, kind: t.kind || 'wled', host: t.wled.host, ip: addrOf(t.wled.host), ipAge: addrOf(t.wled.host) ? 7 : -1, enabled: t.enabled, ok: !!t.wled.host, leds: t.kind === 'govee' ? t.wled.count : ((state.totals && state.totals[t.wled.host]) || state.total), wledName: 'WLED', lat: (state.lat && state.lat[t.name]) || {} }));   // delay tracking: state.lat[name] = the "lat" object the board reports
         return json(res, 200, { ver: state.version || 'mock', mode: state.apMode ? 'ap' : 'sta', ssid: 'TestNet', ip: '192.0.2.10', hostname: 'fancy2wled', rssi: -50, uptime: 5, state: state.relayState || 'waiting for the Sync Box', https: false, heap: 1e5, heapMin: 9e4, channel: 6,
           enabled: state.cfg.relay.enabled, mqtt: { enabled: state.cfg.mqtt.enabled, connected: state.cfg.mqtt.enabled && !!state.cfg.mqtt.host, error: '', base: 'fancy2wled/abcd' },
-          features: { phoneCal: opts.phoneCal !== false }, reset: state.reset || { code: 1, reason: 'power on', unexpected: false },
+          features: { phoneCal: false }, reset: state.reset || { code: 1, reason: 'power on', unexpected: false },
           box: { fps: state.boxProblem ? 0 : 13.4, age: 50, sender: '192.0.2.20', host: state.cfg.box.host || '', ignored: state.ignored || { n: 0, ip: '', agoMs: -1 }, speed: state.speed || { pct: -1, n: 0, mixed: false, agree: 0, changes: 0, need: 10 }, problem: !!state.boxProblem, cuts: 3, net: state.net || { seconds: 60, packets: 820, bursts: 260, lost: 12, hist: [260, 4, 2, 10, 60, 300, 150, 20, 8, 4, 2] }, tvOff: !!state.tvOff, blackS: state.tvOff ? 31 : (state.blackS || 0), frames: { understood: 1200, newLayout: state.boxProblem ? 340 : 0, unreadable: 2 } }, targets, wled: { host: targets[0].host, ok: targets[0].ok, leds: state.total, name: 'WLED' } });
       }
       if (p === '/api/config') return json(res, 200, state.cfg);
       if (p === '/api/leds') return json(res, 200, { targets: state.cfg.targets.map((t, i) => (state.leds && state.leds[i]) || { leds: 0, rgb: '' }) });   // state.leds[i] = what target i shows
       if (p === '/api/diag') return json(res, 200, { format: 'fancy2wled-diagnostics', version: 1, firmware: 'mock', relay: { frames: { understood: 1200, newLayout: 340, unreadable: 2 }, samples: [{ ageMs: 100, class: 'sync box framing, payload not understood', len: 90, checksumOk: true, hex: '55aa5a55' }] } });
-      if (p === '/api/zones') return json(res, 200, { age: state.zonesAge != null ? state.zonesAge : 40, zones: state.zones || Array.from({ length: 24 }, () => [state.screen === 'white' ? 200 : 0, 0, 0]) });
-      if (p === '/api/screen') return json(res, 200, { mode: state.calActive ? state.screen : 'idle' });
+      if (p === '/api/zones') return json(res, 200, { age: state.zonesAge != null ? state.zonesAge : 40, zones: state.zones || Array.from({ length: 24 }, () => [0, 0, 0]) });
       if (p === '/api/wled/discover') return json(res, 200, { devices: [{ name: 'wled-test', ip: '192.0.2.50', host: 'wled-test.local' }] });
       if (p === '/api/wled/info') {
         const h = url.searchParams.get('host');
@@ -120,7 +119,7 @@ function createDevice(opts) {
         if (req.headers['x-update-password'] !== state.otaPass) return json(res, 401, { error: 'Wrong update password.' });
         if (state.imagePending) return json(res, 400, { error: 'The firmware that is running has not been confirmed yet (a new firmware is checked for about a minute after it starts, so that a bad one can be undone). Try again in 30 seconds.' });
         if (body.length < 112) return json(res, 400, { error: 'That file is too small to be a firmware image.' });
-        if (body[0] !== 0xE9) return json(res, 400, { error: 'That is not a firmware image (use firmware.bin from .pio/build/atoms3, not a merged or bootloader file).' });
+        if (body[0] !== 0xE9) return json(res, 400, { error: 'That is not a firmware image (use the firmware .bin, not a merged or bootloader file).' });
         state.uploaded = body.length;
         return json(res, 200, { ok: true, restarting: true });
       });
@@ -253,24 +252,17 @@ function createDevice(opts) {
           alias();
           return json(res, 200, state.cfg);
         }
-        if (p === '/api/map') {
-          const ti = d.target || 0, T = state.cfg.targets[ti];
-          state.maps[ti] = d; state.lastMapPost = d;
-          T.layout.hasTable = true; T.layout.type = 'table'; T.wled.start = d.start; T.wled.count = d.count;
-          return json(res, 200, { ok: true });
-        }
         if (p === '/api/test') { state.test = d; return json(res, 200, { ok: true }); }
         if (p === '/api/zonemark') { state.zoneMark = d; state.zoneMarks = (state.zoneMarks || 0) + 1; return json(res, 200, { ok: true, leds: d.seconds > 0 ? 15 : 0, targets: d.seconds > 0 ? [15, 0, 0, 0] : [0, 0, 0, 0] }); }
         if (p === '/api/mark') { state.mark = d; state.marks = (state.marks || 0) + 1; return json(res, 200, { ok: true }); }
         if (p === '/api/cal/begin') {
           const tg = state.cfg.targets[d.target || 0];
           state.calBegin = d;
-          state.calActive = true; state.screen = 'black';
+          state.calActive = true;
           return json(res, 200, { total: tg && tg.kind === 'govee' ? tg.wled.count : state.total });     // a Govee light: its number of segments
         }
         if (p === '/api/cal/led') { state.calLed = d; state.calLeds = (state.calLeds || 0) + 1; return json(res, 200, { ok: true }); }
-        if (p === '/api/cal/screen') { state.screen = d.mode; return json(res, 200, { ok: true }); }
-        if (p === '/api/cal/end') { state.calActive = false; state.screen = 'idle'; return json(res, 200, { ok: true }); }
+        if (p === '/api/cal/end') { state.calActive = false; return json(res, 200, { ok: true }); }
         return json(res, 200, { ok: true });
       });
       return;

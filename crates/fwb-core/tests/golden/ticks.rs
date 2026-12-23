@@ -1,4 +1,4 @@
-//! Whole output ticks recorded from the C++ core (`tools/gen_tick_vectors.cpp`): the same settings, pictures and state
+//! Whole output ticks recorded from the C++ core before it was removed (`test/golden_tick.txt`): the same settings, pictures and state
 //! must give the same bytes. The C++ core works in decimals and this one in whole numbers, so a value close to where
 //! two levels meet may round the other way: no byte may be more than one off, and only a few may differ at all.
 

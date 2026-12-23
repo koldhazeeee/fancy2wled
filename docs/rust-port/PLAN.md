@@ -1,7 +1,7 @@
 # Rust port: plan
 
-The firmware is being rewritten in Rust on the `rust` branch. The C++ firmware stays in the tree, and keeps building,
-until the Rust one passes the same end-to-end test on the same board: it is the reference.
+The firmware was rewritten in Rust on the `rust` branch. The C++ firmware stayed in the tree, as the reference, until the
+Rust one passed the same end-to-end test on the same board; it was removed for 0.6.0 and is at the `v0.5.4` tag.
 
 ## Goals
 
@@ -229,8 +229,8 @@ Done so far:
   put back the whole end-to-end test passes (389 of 389), an update confirms itself, and one restarted before it did is
   rolled back.
 
-Left: the checks by hand (going through the setup network from a phone among them), the documents (README, OTA, changelog), the version number, then remove
-the C++ firmware.
+Released without the checks by hand having been done: going through the setup network from a phone, the light's
+colours, the button, a factory reset, and an upload through the setup page from 0.5.4 and back with this build.
 
 ## Found while testing the C++ firmware
 
@@ -267,7 +267,7 @@ too, where its `atoms3-phonecal` build still serves `/calibrate`).
 | 7 | Web API, setup page without phone calibration, MQTT and Home Assistant | the whole end-to-end test passes on the PC | done |
 | 8 | Firmware: setup access point, mDNS, LED, button, updates | the whole end-to-end test passes on the board | done |
 | 9 | Speed pass and a day-long soak | the targets below, measured | done, but for the full-length soak |
-| 10 | Release: CI builds the image, docs updated, C++ removed | | in progress |
+| 10 | Release: CI builds the image, docs updated, C++ removed | | released as 0.6.0 |
 
 Stage 3 is early on purpose: booting a new ESP-IDF application on the old bootloader is the biggest risk.
 

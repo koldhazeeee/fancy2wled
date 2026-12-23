@@ -1,4 +1,4 @@
-"""Reference implementation (independent of the C++) of blending in linear light, for the test in test/test_core.cpp (golden vectors LINMIX in test/golden.txt).
+"""Reference implementation (independent of the C++) of blending in linear light, for the test in test/test_crates/fwb-core (golden vectors LINMIX in test/golden.txt).
 
 The zones (0..255, gamma encoded) are decoded to linear light with a plain gamma of 2.2, the LEDs are mixed from them (and blurred) in linear light, and the result is
 encoded back. Mixing in linear light keeps the brightness between two zones (half red and half green is a brighter yellow than when the gamma-encoded values are averaged).

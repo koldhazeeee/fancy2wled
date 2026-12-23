@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Read the benchmark results from a board running the atoms3-bench firmware (pio run -e atoms3-bench -t upload) over USB serial.
+"""Read the benchmark results from a board running the benchmark firmware (in firmware/:
+cargo build --release --features bench --bin fwb-bench, then flash it) over USB serial.
 
     python bench/run_board.py --label before --out bench/results/board-before.json [--port COM3] [--cycles 3]
 

@@ -22,7 +22,7 @@ DEFAULT_ASPECT = 9.0 / 16.0
 # Where along its edge each zone looks, as a fraction of the picture width (top, bottom) or height (left, right): the middle of the window the box
 # averages for that zone (measured with tools/sync_probe (a white rectangle growing across a known picture): each zone is an exact average over a window and
 # the windows do not tile the picture evenly). GEOMETRY_FIRST: the first box, six windows across. GEOMETRY_NEWER: the newer box, four windows per edge with its
-# corner zones on the sides (so along the top and bottom they sit at the very ends). Mirrors kPosAcross / kPosDown and setBoxGeometry() in src/core.cpp.
+# corner zones on the sides (so along the top and bottom they sit at the very ends). Mirrors kPosAcross / kPosDown and setBoxGeometry() in crates/fwb-core.
 GEOMETRY_FIRST, GEOMETRY_NEWER = 0, 1
 POS_ACROSS_ALL = ([0.0797, 0.2359, 0.3922, 0.5797, 0.7359, 0.8922],     # top and bottom edge, left -> right
                   [0.0083, 0.2346, 0.4065, 0.5938, 0.7664, 0.9917])
@@ -153,7 +153,7 @@ def table_loop(count, start_corner="top-left", direction="clockwise", sides=None
 
 
 def zone_usage(table):
-    """How many LEDs follow each of the 24 zones (an LED adds 1 - f/255 to zone a and f/255 to zone b). Mirrors zoneUsage() in src/core.cpp."""
+    """How many LEDs follow each of the 24 zones (an LED adds 1 - f/255 to zone a and f/255 to zone b). Mirrors zoneUsage() in crates/fwb-core."""
     out = [0.0] * 24
     for a, b, f, _d in table:
         out[a] += 1.0 - f / 255.0
@@ -218,7 +218,7 @@ def _from_hsv(h, s, v):
 
 def blend_vivid(a, b, w):
     """Blend two colours along the colour wheel: the hue takes the shorter way round, saturation and brightness blend straight; a grey or black end has
-    no hue of its own and takes the other end's. Mirrors vividBlend() in src/core.cpp."""
+    no hue of its own and takes the other end's. Mirrors vividBlend() in crates/fwb-core."""
     ha, sa, va = _to_hsv(a)
     hb, sb, vb = _to_hsv(b)
     if va < 0.02 and vb >= 0.02:
@@ -271,7 +271,7 @@ def apply_table(table, zones, info, vivid=False):
 def sharpen(table, percent):
     """How soft the change from one zone to the next is. f runs from 0 (at the first zone's centre) to 255 (at the next one's), the line between them at 127.5.
     percent 0 leaves it, 100 snaps every LED to the zone it sits in, in between the change is squeezed into a narrower band. Entries that use one zone are
-    left alone. Mirrors sharpenTable() in src/core.cpp."""
+    left alone. Mirrors sharpenTable() in crates/fwb-core."""
     out = []
     for a, b, f, d in table:
         if percent <= 0 or a == b:

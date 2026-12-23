@@ -1,7 +1,7 @@
 """Reference implementation (independent of the C++) of adaptive smoothing, for the golden vectors in test/golden.txt and for tools/smoothness.py.
 
 The One Euro filter (Casiez, Roussel and Vogel, CHI 2012): a low-pass filter whose cutoff rises with the speed of the change. Still or slowly drifting colours get a
-low cutoff (heavily smoothed, so noise and one-level flicker disappear); fast changes get a high one (they pass with little delay). Mirrors oneEuro* in include/core.h:
+low cutoff (heavily smoothed, so noise and one-level flicker disappear); fast changes get a high one (they pass with little delay). Mirrors oneEuro* in crates/fwb-core:
   * it works on the 24 zone colours (72 channels), once per output tick, with the real time since the previous tick;
   * the speed is estimated per zone (the fastest of its three channels, low-passed at DCUTOFF), so the three channels of a zone share one cutoff and its hue does not
     shift while it changes;

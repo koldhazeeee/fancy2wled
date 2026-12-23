@@ -1,6 +1,6 @@
 """Reference implementation (independent of the C++) of the finishing stage of the output, for the golden vectors in test/golden.txt.
 
-Mirrors finishColours in include/core.h + src/core.cpp: see there for the reasoning. It works on one target's LEDs after every temporal stage (motion smoothing or easing)
+Mirrors finishColours in crates/fwb-core + crates/fwb-core: see there for the reasoning. It works on one target's LEDs after every temporal stage (motion smoothing or easing)
 and just before the colours are rounded to bytes: a near-black cut-off, a deadband that holds a channel until the colour has moved more than N levels, and temporal dithering
 that carries the rounding error to the next frame while the colours are moving.
 """

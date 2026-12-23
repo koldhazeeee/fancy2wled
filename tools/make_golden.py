@@ -3,8 +3,7 @@
 
     python tools/make_golden.py            ->  test/golden.txt
 
-The C++ firmware core (test/test_core.cpp) and the JavaScript analysis code (test/test_analysis.js)
-must reproduce these. Entries are compared as zone-weight vectors (so 'zone 2 at f=255' equals
+The firmware's core (crates/fwb-core/tests/golden) must reproduce these. Entries are compared as zone-weight vectors (so 'zone 2 at f=255' equals
 'zone 3 at f=0'), with a small tolerance for float rounding; the distance byte d may differ by 2.
 """
 import os

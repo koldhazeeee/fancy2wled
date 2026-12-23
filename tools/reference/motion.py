@@ -1,6 +1,6 @@
 """Reference implementation (independent of the C++) of motion smoothing and the blur along a strip, for the golden vectors in test/golden.txt.
 
-Mirrors motionPush / motionAt / motionDelayMs and blurHalfWidth / blurColours in include/core.h + src/core.cpp: see there for the reasoning.
+Mirrors motionPush / motionAt / motionDelayMs and blurHalfWidth / blurColours in crates/fwb-core + crates/fwb-core: see there for the reasoning.
 """
 import math
 

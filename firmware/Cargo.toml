@@ -3,7 +3,7 @@
 [package]
 name = "fwb-firmware"
 description = "Fancy2WLED for the ESP32-S3"
-version = "0.6.0-dev"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"

@@ -39,7 +39,7 @@ impl Refused {
             }
             Self::WrongChip => "That firmware is for a different chip (this board has an ESP32-S3).",
             Self::NotAnApplication => {
-                "That is not an application image (use firmware.bin, not the bootloader or the partition table)."
+                "That is not an application image (use the firmware .bin, not the bootloader or the partition table)."
             }
         }
     }

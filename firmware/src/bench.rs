@@ -1,5 +1,6 @@
 //! The hot paths of the relay, timed on the board: the same cases and the same made-up input as the C++ benchmark
-//! (`bench/bench_cases.cpp`), printed in the same form so `bench/run_board.py` reads it.
+//! (`bench/bench_cases.cpp` at the
+//! v0.5.4 tag), printed in the same form so `bench/run_board.py` reads it.
 //!
 //! ```text
 //! cargo build --release --features bench --bin fwb-bench

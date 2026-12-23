@@ -1,4 +1,4 @@
-//! Replays the golden vectors the C++ core is tested with (`test/golden.txt`, written by `tools/make_golden.py` from
+//! Replays the golden vectors the C++ core was tested with (`test/golden.txt`, written by `tools/make_golden.py` from
 //! the Python reference), so the two implementations are held to the same answers.
 #![expect(
     clippy::expect_used,

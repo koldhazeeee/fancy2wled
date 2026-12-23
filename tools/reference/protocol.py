@@ -64,7 +64,7 @@ def frame_checksum_ok(data):
 
 
 def classify_frame(data):
-    """(class, checksum_ok, head, zones) for any datagram on the sync port. Mirrors classifyFrame() in src/core.cpp.
+    """(class, checksum_ok, head, zones) for any datagram on the sync port. Mirrors classifyFrame() in crates/fwb-core.
 
     OK            decodes (zones is the list of colours)
     NEW_LAYOUT    has the Sync Box framing (magic, length byte = size - 5) but the payload is not readable: head is the first

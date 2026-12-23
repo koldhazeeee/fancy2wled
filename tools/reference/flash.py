@@ -1,4 +1,4 @@
-"""Reference implementation (independent of the C++) of "Limit flashes", for the golden vectors in test/golden.txt. Mirrors flashLimitStep in include/core.h.
+"""Reference implementation (independent of the C++) of "Limit flashes", for the golden vectors in test/golden.txt. Mirrors flashLimitStep in crates/fwb-core.
 
 Once per output tick each zone's brightness (its brightest channel) may change by at most max_per_second * dt (dt counted as at most 100 ms, like adaptive smoothing).
 A zone that would change more is shown at the limited brightness: with the new picture's colour scaled down (getting brighter, or darker towards a still lit colour),

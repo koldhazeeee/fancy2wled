@@ -688,7 +688,7 @@ dependencies = [
 
 [[package]]
 name = "fwb-app"
-version = "0.6.0-dev"
+version = "0.6.0"
 dependencies = [
  "flate2",
  "fwb-core",
@@ -698,14 +698,14 @@ dependencies = [
 
 [[package]]
 name = "fwb-core"
-version = "0.6.0-dev"
+version = "0.6.0"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "fwb-firmware"
-version = "0.6.0-dev"
+version = "0.6.0"
 dependencies = [
  "embuild",
  "esp-idf-svc",

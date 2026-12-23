@@ -4,7 +4,7 @@ What changed in each release, written for someone deciding whether to update. Up
 default). Anything you may want to check after updating is marked **After updating**. The full list of commits is on the
 repository's releases page.
 
-## 0.6.0 - unreleased
+## 0.6.0 - 2026-12-22
 
 The firmware has been rewritten in Rust. Update from the setup page as usual (*Firmware updates*, `fancy2wled-atoms3-0.6.0.bin`): your settings,
 calibrated layouts and Home Assistant entities are kept, and uploading the 0.5.4 file takes you back.

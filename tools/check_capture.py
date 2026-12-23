@@ -24,7 +24,7 @@ B6 = {81: 0x32, 82: 0x35, 83: 0x34, 84: 0x37, 85: 0x36, 86: 0x39, 87: 0x38, 88: 
 
 
 def diagnose(data):
-    """Why the relay's decoder would reject a frame ('' = it decodes). Mirrors protocol.decode_frame / core.cpp decodeFrame."""
+    """Why the relay's decoder would reject a frame ('' = it decodes). Mirrors protocol.decode_frame / crates/fwb-core decodeFrame."""
     n = len(data)
     if n < 86:
         return "too short (%d bytes, needs 86-93)" % n

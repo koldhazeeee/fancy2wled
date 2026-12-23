@@ -1,4 +1,4 @@
-"""Reference implementation (independent of the C++) of "Box levels", for the golden vectors in test/golden.txt. Mirrors boxLevelOffset / boxLevels in include/core.h.
+"""Reference implementation (independent of the C++) of "Box levels", for the golden vectors in test/golden.txt. Mirrors boxLevelOffset / boxLevels in crates/fwb-core.
 
 The Sync Box broadcasts every colour value lowered by a constant and clipped at 0: out = max(0, code - offset), with offset 26 at Speed of Diffusion 100 % and 28 at 40 %
 (measured with tools/sync_probe on 2026-11-04; the speeds in between are not measured and are interpolated). Hue and saturation are kept, and limited-range video is not

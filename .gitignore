@@ -1,5 +1,3 @@
-.pio/
-web_gz/
 .vscode/
 __pycache__/
 *.pyc
@@ -16,6 +14,5 @@ config.json
 *.pdb
 *.lib
 *.ilk
-bench/build/
 # the built firmware images
 firmware/out/

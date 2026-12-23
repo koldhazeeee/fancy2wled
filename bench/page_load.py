@@ -5,7 +5,7 @@
 
 It asks for the live colours twice a second (GET /api/zones, as the picture map does while it is on screen) and for the status every 2.5 s (GET /api/status).
 With --editing it also asks for the picture map of every target once a second (POST /api/usage, which the page sends after each edit on the Layout view), which
-is the heaviest thing the page does regularly. It only reads: nothing on the board changes. Run it next to bench/tick_stats.py on the atoms3-tickstat firmware.
+is the heaviest thing the page does regularly. It only reads: nothing on the board changes.
 """
 import argparse
 import json

@@ -1,4 +1,4 @@
-"""Reference implementation of the Govee LAN streaming packets (the "razer" command), independent of the C++ code in src/core.cpp.
+"""Reference implementation of the Govee LAN streaming packets (the "razer" command), independent of the C++ code in crates/fwb-core.
 
 A Govee light on the LAN (LAN control switched on in the Govee Home app) takes JSON over UDP on port 4003:
     {"msg":{"cmd":"razer","data":{"pt":"<base64 of a binary packet>"}}}

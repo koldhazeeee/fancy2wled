@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as d:
     check("on GitHub the table goes to the job summary", rc == 0 and "### Firmware size" in text and "| small |" in text, text)
 
 # with the real partition table of this project: the slot is the 3264 KB the update has to fit
-rc, out = run(os.path.join(ROOT, "platformio.ini"))
+rc, out = run(os.path.join(ROOT, "Cargo.toml"))
 check("the project's own partition table gives a 3264 KB slot", "3264 KB" in out, out)
 print("%d checks passed, %d failed" % (checks - failed, failed))
 print("ALL PASSED" if not failed else "FAILED")

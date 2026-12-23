@@ -1,4 +1,4 @@
-// Loads the real web pages in headless Edge/Chrome (with a fake camera) against test/mock_device.js and checks they work.
+// Loads the real web pages in headless Edge/Chrome against test/mock_device.js and checks they work.
 //   node test/test_pages.js        (needs Microsoft Edge or Google Chrome installed; skipped if neither is found)
 'use strict';
 const fs = require('fs');
@@ -39,18 +39,13 @@ async function cdp(wsUrl) {
   await new Promise(r => dev.server.listen(0, r));
   const base = 'http://localhost:' + dev.server.address().port;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fwb-edge-'));
-  // The fake camera shows a flat grey picture that never changes (a Y4M file, looped). Chromium's own fake pattern has a moving dot and
-  // a clock, and now and then it fooled the calibration into "finding" a TV, which made this test nondeterministic.
-  const y4m = path.join(dir, 'flat-grey.y4m');
-  { const w = 320, h = 240, frame = Buffer.concat([Buffer.from('FRAME\n'), Buffer.alloc(w * h, 100), Buffer.alloc(w * h / 2, 128)]);
-    fs.writeFileSync(y4m, Buffer.concat([Buffer.from('YUV4MPEG2 W' + w + ' H' + h + ' F10:1 Ip A1:1 C420jpeg\n'), ...Array(10).fill(frame)])); }
   const proc = spawn(exe, ['--headless=new', '--remote-debugging-port=9333', '--user-data-dir=' + dir, '--no-first-run', '--no-default-browser-check',
-    '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--use-file-for-fake-video-capture=' + y4m, '--disable-gpu', 'about:blank'], { stdio: 'ignore' });
+    '--disable-gpu', 'about:blank'], { stdio: 'ignore' });
   let targets = null;
   for (let i = 0; i < 40 && !targets; i++) { try { targets = await (await fetch('http://127.0.0.1:9333/json')).json(); } catch (e) { await sleep(250); } }
   if (!targets) { console.log('could not start the browser'); proc.kill(); process.exit(1); }
-  // A tab the browser thinks is hidden gets its timers throttled to one a second, which turns the 8 s calibration run into minutes
-  // (and made this test flaky), so every new tab is brought to the front and made to look focused.
+  // A tab the browser thinks is hidden gets its timers throttled to one a second, which makes timed checks flaky,
+  // so every new tab is brought to the front and made to look focused.
   const newTab = async url => {
     const t = await (await fetch('http://127.0.0.1:9333/json/new?' + encodeURIComponent(url), { method: 'PUT' })).json();
     const c = await cdp(t.webSocketDebuggerUrl);
@@ -1023,56 +1018,6 @@ async function cdp(wsUrl) {
     check('index: no script errors', p.logs.length === 0, p.logs.join(' | '));
     p.close();
 
-    // ---- screen page follows the device
-    p = await newTab(base + '/screen');
-    await sleep(700);
-    dev.state.calActive = true; dev.state.screen = 'white'; await sleep(700);
-    check('screen: turns white', (await p.ev("document.body.className")).includes('white'), await p.ev("document.body.className"));
-    dev.state.screen = 'black'; await sleep(600);
-    check('screen: turns black', (await p.ev("document.body.className")) === 'run');
-    dev.state.screen = 'squares'; await sleep(700);
-    check('screen: squares mode', (await p.ev("document.body.className")) === 'run squares', await p.ev("document.body.className"));
-    const probe = `(function(){var c=document.getElementById("sq"),g=c.getContext("2d"),W=c.width,H=c.height;
-      function at(u,v){return g.getImageData(Math.round(u*W),Math.round(v*H),1,1).data[0];}
-      var us=[0.08,0.5,0.92],vs=[0.12,0.5,0.88],on=0,between=0;
-      for(var i=0;i<3;i++)for(var j=0;j<3;j++){if(at(us[i],vs[j])>200)on++;}
-      if(at(0.3,0.3)>50)between++;if(at(0.7,0.7)>50)between++;if(at(0.5,0.3)>50)between++;
-      return on+","+between+","+W+"x"+H;})()`;
-    const px = await p.ev(probe);
-    check('screen: nine white squares at the expected places, black in between', /^9,0,/.test(px), px);
-    dev.state.calActive = false; await sleep(600);
-    check('screen: back to idle', (await p.ev("document.body.className")) === '');
-    check('screen: no script errors', p.logs.length === 0, p.logs.join(' | '));
-    p.close();
-
-    // ---- calibration page, fake camera (a test pattern that does not react to the LEDs/TV, so it must fail politely)
-    dev.calls.length = 0;
-    p = await newTab(base + '/calibrate');
-    await sleep(1200);
-    check('calibrate: secure (localhost) so no HTTPS banner', await p.ev("document.getElementById('insecure').classList.contains('hidden')"));
-    await p.ev("document.getElementById('cam').click(); 1");
-    await sleep(2500);
-    check('calibrate: camera started', await p.ev("!document.getElementById('view').classList.contains('hidden') && document.getElementById('v').videoWidth > 0"), await p.ev("document.getElementById('camErr').textContent"));
-    await p.ev("document.getElementById('go').click(); 1");
-    let msg = ''; const calT0 = Date.now();
-    for (let i = 0; i < 240; i++) { await sleep(500); msg = await p.ev("document.getElementById('msg').textContent"); if (/did not see|could only find|too small|could not|Something went wrong|^Done in/.test(msg)) break; }   // up to 2 minutes: the fake-camera scan takes 15-40 s depending on how busy the machine is
-    if (process.env.PAGE_TEST_TIMING) console.log('calibration page run took ' + ((Date.now() - calT0) / 1000).toFixed(1) + ' s');
-    if (process.env.PAGE_TEST_DIAG && Date.now() - calT0 > 40000) {
-      console.log('DIAG msg: ' + msg);
-      console.log('DIAG last calls: ' + dev.calls.slice(-6).join(' ; '));
-      console.log('DIAG visibility: ' + await p.ev('document.visibilityState + " hasFocus=" + document.hasFocus()'));
-      console.log('DIAG video: ' + await p.ev('(function(){var v=document.getElementById("v");return v.readyState+" paused="+v.paused+" t="+v.currentTime.toFixed(2)+" "+v.videoWidth+"x"+v.videoHeight;})()'));
-      const t1 = await p.ev('document.getElementById("v").currentTime'); await sleep(1500); const t2 = await p.ev('document.getElementById("v").currentTime');
-      console.log('DIAG video clock advancing: ' + (t2 > t1) + ' (' + t1 + ' -> ' + t2 + ')');
-      console.log('DIAG page logs: ' + p.logs.join(' | '));
-    }
-    check('calibrate: fails politely when the TV does not change', /did not see|could only find/.test(msg), msg);
-    const seq = dev.calls.filter(c => c.startsWith('POST /api/cal/')).map(c => c.split(' ')[1]);
-    check('calibrate: the TV is shown the squares first', dev.calls.some(c => c.indexOf('"mode":"squares"') > 0), dev.calls.join(' ; '));
-    check('calibrate: begin first, led off, screen black then white, end last', seq[0] === '/api/cal/begin' && seq.includes('/api/cal/screen') && seq[seq.length - 1] === '/api/cal/end', seq.join(' '));
-    check('calibrate: device left idle', dev.state.calActive === false && dev.state.screen === 'idle');
-    check('calibrate: no script errors', p.logs.length === 0, p.logs.join(' | '));
-    p.close();
   } catch (e) {
     check('page tests ran without crashing', false, e && e.stack);
   } finally {

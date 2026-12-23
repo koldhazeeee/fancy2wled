@@ -1,6 +1,6 @@
 # Performance
 
-> **These are measurements of the C++ firmware (up to 0.5.4)**, and the commands below build it. The Rust firmware's figures, measured against these, are in
+> **These are measurements of the C++ firmware (up to 0.5.4)**, and the commands below build it: they need the sources at the v0.5.4 tag. The Rust firmware's figures, measured against these, are in
 > [rust-port/PLAN.md](rust-port/PLAN.md) under *Stage 9 results*: about the same colour work and memory, and a slightly shorter delay.
 
 How fast the relay's code is, how that was measured, and what the optimisation pass after 0.4.10 changed. The short version: the colour work of an output tick is about

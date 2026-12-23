@@ -1,5 +1,5 @@
 """Reference implementation (independent of the C++) of colour temperature and vibrance, for the golden vectors in test/golden.txt.
-Mirrors colourTempMultipliers / toneZones in include/core.h.
+Mirrors colourTempMultipliers / toneZones in crates/fwb-core.
 
 Colour temperature: the setting t (-100 warm .. +50 cool, 0 = neutral) is a white point of 6500 K * 2^(t / 100) (3250 K .. 9190 K). Its RGB comes from Tanner Helland's
 fit of the blackbody colours, divided by the RGB of 6500 K (so 0 changes nothing) and then by the largest of the three (so no channel is ever raised and nothing clips).

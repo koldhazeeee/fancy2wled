@@ -1,6 +1,6 @@
 """Reference implementation (independent of the C++) of the Sync Box speed detector, for the golden vectors in test/golden.txt.
 
-Mirrors speedPush / speedResult in include/core.h + src/core.cpp: see there for the reasoning. In short: the box moves each zone channel a fraction s of the
+Mirrors speedPush / speedResult in crates/fwb-core + crates/fwb-core: see there for the reasoning. In short: the box moves each zone channel a fraction s of the
 way to the new picture with every packet, so after a sudden change the second step is (1 - s) times the first. Over many channels that start to move together,
 the least squares slope of the second step on the first is q = 1 - s.
 
@@ -26,7 +26,7 @@ CHANGE_RUN = 5       # ... and an answer that is shown is replaced by a differen
 
 
 def steps_for_gap(gap_ms):
-    """Same rule as boxStepsForGap() in core.cpp."""
+    """Same rule as boxStepsForGap() in crates/fwb-core."""
     if gap_ms > 600:
         return 0
     n = int(gap_ms / 73.0 + 0.35)

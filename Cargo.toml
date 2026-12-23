@@ -6,7 +6,7 @@ members = ["crates/*"]
 exclude = ["firmware"]
 
 [workspace.package]
-version = "0.6.0-dev"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"

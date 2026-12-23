@@ -1,6 +1,6 @@
 """Reference implementation (independent of the C++) of "Predict between packets" and the quiet Reaction boost, for the golden vectors in test/golden.txt.
 
-Mirrors leadApplyQuiet / predictPush / predictAt in include/core.h + src/core.cpp: see there for the reasoning. In short:
+Mirrors leadApplyQuiet / predictPush / predictAt in crates/fwb-core + crates/fwb-core: see there for the reasoning. In short:
 
 * The box smooths its own output: every frame moves the fraction s (its Speed of Diffusion) of the way to the picture. From two packets in a row the picture it is
   heading for (the target) is T = y + K (y - previous y), K = q^m / (1 - q^m), q = 1 - s, m = frames between them (Reaction boost uses a share of K).
@@ -24,7 +24,7 @@ FRAME_MIN_MS, FRAME_MAX_MS = 15.0, 150.0
 
 
 def lead_factor(boost, speed_percent, steps):
-    """Same as leadFactor() in core.cpp."""
+    """Same as leadFactor() in crates/fwb-core."""
     b = min(1.0, max(0.0, boost))
     k = 0.0
     if speed_percent < 100 and steps > 0:
@@ -41,7 +41,7 @@ def quiet(y, y_prev):
 
 
 def lead_apply_quiet(y, y_prev, factor):
-    """Same as leadApplyQuiet() in core.h: Reaction boost of one channel, ignoring a change of one level."""
+    """Same as leadApplyQuiet() in crates/fwb-core: Reaction boost of one channel, ignoring a change of one level."""
     return min(255.0, max(0.0, y + factor * quiet(y, y_prev)))
 
 

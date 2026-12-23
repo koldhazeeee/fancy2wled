@@ -7,9 +7,9 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const DIRS = ['web', 'src', 'include', 'tools', 'test', 'docs', '.github', 'crates', 'firmware'];
-const FILES = ['README.md', 'LICENSE', 'platformio.ini', '.gitignore', 'Cargo.toml', 'clippy.toml', 'rustfmt.toml', 'rust-toolchain.toml'];
-const EXT = new Set(['.html', '.js', '.css', '.cpp', '.h', '.py', '.md', '.ini', '.yml', '.rs', '.toml', '']);
+const DIRS = ['web', 'tools', 'test', 'docs', '.github', 'crates', 'firmware', 'bench'];
+const FILES = ['README.md', 'LICENSE', '.gitignore', 'Cargo.toml', 'clippy.toml', 'rustfmt.toml', 'rust-toolchain.toml'];
+const EXT = new Set(['.html', '.js', '.css', '.py', '.md', '.yml', '.rs', '.toml', '']);
 let problems = 0, checked = 0;
 
 function walk(dir, out) {
