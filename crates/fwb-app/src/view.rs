@@ -160,7 +160,7 @@ pub(crate) fn settings_json<'a>(s: &Settings, stored: impl Fn(usize) -> Option<&
             "perf": m.performance,
             "ambient": name(&AMBIENT, m.ambient),
         },
-        "ota": { "enabled": s.update_on, "passSet": !s.update_password.is_empty() },
+        "ota": { "enabled": s.update_on, "passSet": !s.update_password.is_empty(), "autoCheck": s.update_auto },
         "security": { "pagePass": !s.page_password.is_empty() },
     });
     for (key, value) in [("targets", Value::Array(targets)), ("wled", wled), ("layout", layout)] {

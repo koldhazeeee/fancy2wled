@@ -104,6 +104,8 @@ function createDevice(opts) {
         return json(res, 200, { name: 'Govee ' + sku, sku, device: 'AA:BB:CC:DD:EE:FF:00:11', wifi: '1.06.24', on: false, bri: 14 });
       }
       if (p === '/api/wifi/scan') return json(res, 200, { networks: ['TestNet', 'Other'] });
+      // releases: state.rel overrides what is answered
+      if (p === '/api/update') return json(res, 200, Object.assign({ supported: opts.releases !== false, auto: !!(state.cfg.ota && state.cfg.ota.autoCheck), current: state.version || 'mock', available: null, state: 'idle', done: 0, size: 0, checkedAgoS: null, error: '' }, state.rel));
       if (p === '/api/ota') return json(res, 200, { enabled: !!(state.otaOn && state.otaPass), passSet: !!state.otaPass, version: state.version || 'mock', slot: 'app0', imageState: state.imagePending ? 'pending' : 'valid', maxBytes: 3342336, rolledBack: !!state.rolledBack, busy: false });
       res.writeHead(404); return res.end('nope');
     }
@@ -141,6 +143,14 @@ function createDevice(opts) {
         if (state.pagePass && !['/api/usage', '/api/wifi', '/api/ota'].includes(p) && (req.headers['x-fwb-password'] || d.auth) !== state.pagePass) {
           state.authRefused = (state.authRefused || 0) + 1;
           return json(res, 401, { error: 'This setup page has a password. Type it to make changes.', auth: true });
+        }
+        if (p === '/api/update/check') { state.rel = state.relNext || { checkedAgoS: 5 }; return json(res, 200, {}); }
+        if (p === '/api/update/install') {
+          if (!(state.otaOn && state.otaPass)) return json(res, 403, { error: 'Firmware updates are switched off. Set an update password and switch updates on in the setup page first.' });
+          if (d.password !== state.otaPass) return json(res, 401, { error: 'Wrong update password.' });
+          state.installAsked = d.password;
+          state.rel = { available: state.rel.available, state: 'installing', done: 400, size: 1000 };
+          return json(res, 200, {});
         }
         if (p === '/api/config') {
           if (d.revert) { state.reverts = (state.reverts || 0) + 1; return json(res, 200, state.cfg); }   // like the board: back to the saved settings
@@ -197,7 +207,8 @@ function createDevice(opts) {
               if (o.enabled && !state.otaPass) return json(res, 400, { error: 'Set an update password first.' });
               state.otaOn = !!o.enabled;
             }
-            state.cfg.ota = { enabled: !!state.otaOn, passSet: !!state.otaPass };
+            if (o.autoCheck !== undefined) state.otaAuto = !!o.autoCheck;
+            state.cfg.ota = { enabled: !!state.otaOn, passSet: !!state.otaPass, autoCheck: !!state.otaAuto };
           }
           ['look', 'box', 'relay', 'mqtt'].forEach(k => { if (d[k]) Object.assign(state.cfg[k], d[k]); });
           if (d.mqtt && d.mqtt.pass !== undefined) { state.mqttPass = d.mqtt.pass; state.cfg.mqtt.passSet = d.mqtt.pass !== ''; delete state.cfg.mqtt.pass; }

@@ -142,6 +142,7 @@ fn handle(
             relay: &board.relay,
             network: &board.network,
             firmware: &board.firmware,
+            online: &board.online,
             device: &device,
         };
         if upload {

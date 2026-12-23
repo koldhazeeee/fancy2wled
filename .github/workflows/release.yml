@@ -4,7 +4,8 @@ name: release
 # The tag must match the version in Cargo.toml and firmware/Cargo.toml (bump both first), so a release never carries a
 # firmware that reports another version, and CHANGELOG.md must have a section for it: it becomes the top of the release page.
 # Nothing is published unless every test passes: the release job waits for the same checks as ci.yml (needs: checks), and
-# publishes the very files that job built and checked.
+# publishes the very files that job built and checked. The release is left as a **draft**: sign and publish it with
+#     cargo +esp run --manifest-path release-tool/Cargo.toml -- sign v0.7.0
 on:
   push:
     tags: ['v*']
@@ -23,6 +24,10 @@ jobs:
 
       - name: The tag must match the firmware version
         run: python tools/package_firmware.py --check-version "$GITHUB_REF_NAME"
+
+      - name: The tree must hold the release key, or no board could be updated from this release
+        run: |
+          [ "$(tr -d '[:space:]' < crates/fwb-app/release-key.pub | wc -c)" = "64" ] || { echo "::error::crates/fwb-app/release-key.pub has no key: run the release tool's keygen and commit it"; exit 1; }
 
       - name: The changelog must describe this version
         run: |
@@ -56,4 +61,5 @@ jobs:
           \`SHA256SUMS.txt\` has the checksums.
 
           EOF
-          gh release create "$GITHUB_REF_NAME" dist/* LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_LICENSES.txt --title "Fancy2WLED $ver" --notes-file notes.md --generate-notes
+          # a draft: nobody sees it until it is signed, on the maintainer's computer, which also publishes it
+          gh release create "$GITHUB_REF_NAME" dist/* LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_LICENSES.txt --draft --title "Fancy2WLED $ver" --notes-file notes.md --generate-notes

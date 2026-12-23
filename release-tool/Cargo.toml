@@ -1,0 +1,41 @@
+# The maintainer's tool for signing releases. Kept out of the workspace: it reads the passphrase and random numbers
+# through the Windows API, which this project's GNU toolchain cannot link. On Windows build it with the MSVC one that
+# came with the firmware tools: `cargo +esp run --manifest-path release-tool/Cargo.toml -- <command>`.
+[package]
+name = "fwb-release"
+description = "Makes the release signing key and signs releases"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+publish = false
+
+[dependencies]
+ed25519-dalek = { version = "3", default-features = false, features = ["pkcs8", "pem", "zeroize"] }
+fwb-app = { path = "../crates/fwb-app" }
+getrandom = "0.4"
+pkcs8 = { version = "0.11", features = ["encryption", "pem", "getrandom"] }
+rpassword = "7.5"
+sha2 = { version = "0.11", default-features = false }
+
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+rust_2018_idioms = { level = "deny", priority = -1 }
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"

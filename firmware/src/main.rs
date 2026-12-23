@@ -8,6 +8,7 @@ mod flash;
 mod led;
 mod mqtt;
 mod net;
+mod online;
 mod ota;
 mod relay;
 mod stats;
@@ -26,6 +27,7 @@ use esp_idf_svc::log::EspLogger;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use fwb_app::api::Device;
 use fwb_app::boot::{self, Link as Network, Pressed};
+use fwb_app::online::Online;
 use fwb_app::relay::{Now, Relay};
 use fwb_app::state::App;
 use fwb_app::update::Firmware as _;
@@ -87,6 +89,7 @@ pub(crate) struct Board {
     pub(crate) network: BoardNetwork,
     pub(crate) sessions: FlashSessions,
     pub(crate) firmware: BoardFirmware,
+    pub(crate) online: Online,
     pub(crate) started: Instant,
     id: String,
     /// The setup access point is up instead of a network.
@@ -417,6 +420,7 @@ fn run() -> Res<()> {
         network: BoardNetwork::new(Arc::clone(&radio), mdns, started)?,
         sessions,
         firmware,
+        online: Online::built_in(),
         started,
         id,
         access_point: !joined,
@@ -428,6 +432,7 @@ fn run() -> Res<()> {
     });
     if joined {
         relay::start(&board)?;
+        online::start(&board)?;
     }
     let _server = web::serve(&board)?;
     log::info!("{HOSTNAME} {VERSION} is serving");

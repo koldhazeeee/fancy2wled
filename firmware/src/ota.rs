@@ -10,7 +10,11 @@ use fwb_core::image::SLOT_SIZE;
 
 /// The update driver is one per program: one user at a time.
 #[derive(Default)]
-pub(crate) struct BoardFirmware(Mutex<()>);
+pub(crate) struct BoardFirmware {
+    driver: Mutex<()>,
+    /// The slots as last read: answered while an image is being written, which can take as long as a download.
+    seen: Mutex<Option<Slot>>,
+}
 
 struct Update<'a, 'b>(&'a mut EspOtaUpdate<'b>);
 
@@ -22,7 +26,11 @@ impl Writer for Update<'_, '_> {
 
 impl BoardFirmware {
     fn turn(&self) -> MutexGuard<'_, ()> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.driver.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn seen(&self) -> MutexGuard<'_, Option<Slot>> {
+        self.seen.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Keeps the running image: without this the next restart goes back to the one before.
@@ -39,7 +47,13 @@ impl BoardFirmware {
 
 impl Firmware for BoardFirmware {
     fn slot(&self) -> Slot {
-        let _turn = self.turn();
+        let _turn = match self.driver.try_lock() {
+            Ok(turn) => turn,
+            Err(_) => match self.seen().clone() {
+                Some(seen) => return seen,
+                None => self.turn(),
+            },
+        };
         let ota = EspOta::new().ok();
         let running = ota.as_ref().and_then(|o| o.get_running_slot().ok());
         let rolled_back = ota
@@ -53,12 +67,14 @@ impl Firmware for BoardFirmware {
             SlotState::Invalid => "invalid",
             SlotState::Factory | SlotState::Unknown => "undefined",
         });
-        Slot {
+        let slot = Slot {
             running: running.map_or_else(|| "?".to_owned(), |slot| slot.label.as_str().to_owned()),
             state,
             max_bytes: SLOT_SIZE,
             rolled_back,
-        }
+        };
+        *self.seen() = Some(slot.clone());
+        slot
     }
 
     fn flash(&self, size: usize, fill: &mut Fill<'_>) -> Result<(), Refusal> {

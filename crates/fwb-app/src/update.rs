@@ -7,6 +7,7 @@ use std::io::{ErrorKind, Read};
 use fwb_core::auth::Attempt;
 use fwb_core::image::{self, CHIP_ESP32S3, HEAD_LEN, MarkScanner};
 use serde_json::json;
+use sha2::{Digest as _, Sha256};
 
 use crate::api::{After, Body, Response, Server, Source, foreign};
 use crate::store::Store;
@@ -66,9 +67,27 @@ fn refuse<T>(status: u16, message: impl Into<String>) -> Result<T, Refusal> {
 /// each wait is the web server's own few seconds.
 const PATIENCE: u32 = 10;
 
-/// Some of the body; an early end is an interrupted upload.
-fn receive(body: &mut dyn Read, buffer: &mut [u8]) -> Result<usize, Refusal> {
-    let interrupted = || refuse(400, "The upload was interrupted. Nothing was changed.");
+/// How an image is arriving, for what is said when it does not.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Arriving {
+    /// From the browser.
+    Upload,
+    /// From the release on the internet.
+    Download,
+}
+
+impl Arriving {
+    const fn noun(self) -> &'static str {
+        match self {
+            Self::Upload => "upload",
+            Self::Download => "download",
+        }
+    }
+}
+
+/// Some of the body; an early end is an interrupted transfer.
+fn receive(body: &mut dyn Read, buffer: &mut [u8], how: Arriving) -> Result<usize, Refusal> {
+    let interrupted = || refuse(400, format!("The {} was interrupted. Nothing was changed.", how.noun()));
     for _ in 0..=PATIENCE {
         match body.read(buffer) {
             Ok(0) => return interrupted(),
@@ -77,42 +96,70 @@ fn receive(body: &mut dyn Read, buffer: &mut [u8]) -> Result<usize, Refusal> {
             Err(_) => return interrupted(),
         }
     }
-    refuse(408, "The upload stalled. Nothing was changed.")
+    refuse(408, format!("The {} stalled. Nothing was changed.", how.noun()))
 }
 
-impl<S: Store> Server<'_, S> {
-    fn write_image(&self, total: usize, body: &mut dyn Read) -> Result<(), Refusal> {
+/// Refuses while the running image is not confirmed: the bootloader could then not go back to a good one.
+pub(crate) fn confirmed(slot: &Slot, uptime_s: u64) -> Result<(), Refusal> {
+    if slot.state != "pending" {
+        return Ok(());
+    }
+    let seconds = CONFIRM_S.saturating_sub(uptime_s).max(1);
+    refuse(
+        400,
+        format!(
+            "The firmware that is running has not been confirmed yet (a new firmware is checked for about a minute \
+             after it starts, so that a bad one can be undone). Try again in {seconds} seconds."
+        ),
+    )
+}
+
+/// An image on its way into the other slot.
+pub(crate) struct Image<'a> {
+    pub(crate) firmware: &'a dyn Firmware,
+    /// Its length.
+    pub(crate) total: usize,
+    /// The SHA-256 it has to have, when the release says.
+    pub(crate) sha256: Option<[u8; 32]>,
+    pub(crate) how: Arriving,
+}
+
+impl Image<'_> {
+    /// Checks the image and writes it; it is made the next one to start only if every check passes. `start` is called
+    /// once the first bytes have shown it to be firmware, before anything is written.
+    pub(crate) fn write(&self, uptime_s: u64, body: &mut dyn Read, start: impl FnOnce()) -> Result<(), Refusal> {
+        let &Self {
+            firmware,
+            total,
+            sha256,
+            how,
+        } = self;
         let mut buffer = vec![0; CHUNK];
         let mut have = 0;
         // the first bytes decide whether this is firmware at all
         while have < HEAD_LEN {
             let Some(space) = buffer.get_mut(have..) else { break };
-            have += receive(body, space)?;
+            have += receive(body, space, how)?;
         }
-        let slot = self.firmware.slot();
-        if slot.state == "pending" {
-            let seconds = CONFIRM_S.saturating_sub(self.device.uptime_s).max(1);
-            return refuse(
-                400,
-                format!(
-                    "The firmware that is running has not been confirmed yet (a new firmware is checked for about a \
-                     minute after it starts, so that a bad one can be undone). Try again in {seconds} seconds."
-                ),
-            );
-        }
+        let slot = firmware.slot();
+        confirmed(&slot, uptime_s)?;
         image::check_head(buffer.get(..have).unwrap_or_default(), CHIP_ESP32S3)
             .map_err(|why| (400, why.message().to_owned()))?;
         if total > slot.max_bytes {
             let kb = slot.max_bytes / 1024;
             return refuse(400, format!("That file is larger than the firmware slot ({kb} KB)."));
         }
-        self.relay().set_updating(true); // the lights are handed back while the flash is written
+        start();
         let mut fill = |writer: &mut dyn Writer| {
             let mut scanner = MarkScanner::default();
+            let mut hash = sha256.map(|_| Sha256::new());
             let (mut got, mut length) = (0, have);
             loop {
                 let data = buffer.get(..length).unwrap_or_default();
                 scanner.push(data);
+                if let Some(hash) = &mut hash {
+                    hash.update(data);
+                }
                 writer
                     .write(data)
                     .map_err(|e| (500, format!("Writing to flash failed: {e}")))?;
@@ -124,7 +171,7 @@ impl<S: Store> Server<'_, S> {
                 let Some(space) = buffer.get_mut(..want) else {
                     break;
                 };
-                length = receive(body, space)?;
+                length = receive(body, space, how)?;
             }
             if !scanner.found() {
                 return refuse(
@@ -132,12 +179,33 @@ impl<S: Store> Server<'_, S> {
                     "That file is not a Fancy2WLED firmware (it is for something else). Nothing was changed.",
                 );
             }
+            if let (Some(hash), Some(expected)) = (hash, sha256)
+                && (got != total || <[u8; 32]>::from(hash.finalize()) != expected)
+            {
+                return refuse(
+                    400,
+                    "The download is not the file the release was signed for. Nothing was changed.",
+                );
+            }
             Ok(())
         };
-        self.firmware.flash(total, &mut fill)
+        firmware.flash(total, &mut fill)
+    }
+}
+
+impl<S: Store> Server<'_, S> {
+    fn write_image(&self, total: usize, body: &mut dyn Read) -> Result<(), Refusal> {
+        let image = Image {
+            firmware: self.firmware,
+            total,
+            sha256: None,
+            how: Arriving::Upload,
+        };
+        // the lights are handed back while the flash is written
+        image.write(self.device.uptime_s, body, || self.relay().set_updating(true))
     }
 
-    fn check_update(&mut self, password: Option<&str>, total: usize, now_ms: u64) -> Result<(), Refusal> {
+    pub(crate) fn check_update(&mut self, password: Option<&str>, total: usize, now_ms: u64) -> Result<(), Refusal> {
         let settings = self.app.live();
         if !settings.update_on || settings.update_password.is_empty() {
             return refuse(

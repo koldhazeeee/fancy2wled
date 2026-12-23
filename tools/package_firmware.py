@@ -7,13 +7,16 @@
   fancy2wled-atoms3-<version>.bin          the app alone: what the setup page's *Firmware updates* takes
   fancy2wled-atoms3-<version>-install.bin  a first install over USB, written at address 0: bootloader, partition table
                                            and app. Its settings area is blank, so it ERASES the settings of a board.
-  SHA256SUMS.txt                           checksums of both
+  update.json                              what boards are told about this release (version, size, SHA-256 of the app);
+                                           signed afterwards, away from GitHub (release-tool/)
+  SHA256SUMS.txt                           checksums of the two images
 
 Needs espflash (docs/rust-port/PLAN.md). The build directory is CARGO_TARGET_DIR, or firmware/target.
 """
 import argparse
 import csv
 import hashlib
+import json
 import os
 import re
 import struct
@@ -104,6 +107,13 @@ def install_problems(image, app, rows):
     return problems
 
 
+def description(name_version, app):
+    """update.json: what a board believes about a release once the signature over it checks out."""
+    doc = {"product": "fancy2wled-atoms3", "version": name_version, "size": len(app),
+           "sha256": hashlib.sha256(app).hexdigest()}
+    return json.dumps(doc, sort_keys=True) + "\n"
+
+
 def espflash(elf, out, extra):
     subprocess.run(["espflash", "save-image", "--chip", "esp32s3", "--flash-mode", "dio", "--flash-freq", "80mhz",
                     "--flash-size", "8mb", "--skip-update-check"] + extra + [elf, out], check=True)
@@ -136,6 +146,8 @@ def package(target, out):
     if problems:
         raise ValueError("\n".join(problems))
 
+    with open(os.path.join(out, "update.json"), "w", encoding="ascii", newline="\n") as f:
+        f.write(description(version(), app))
     with open(os.path.join(out, "SHA256SUMS.txt"), "w", encoding="ascii", newline="\n") as sums:
         for path, data in ((app_file, app), (install_file, install)):
             sums.write("%s  %s\n" % (hashlib.sha256(data).hexdigest(), os.path.basename(path)))

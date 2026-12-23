@@ -27,7 +27,7 @@ input[type=range].wide{width:100%}
     <button role="tab" id="tabLights" data-tab="lights" aria-selected="false" tabindex="-1" aria-controls="pane-lights">Lights</button>
     <button role="tab" id="tabLook" data-tab="look" aria-selected="false" tabindex="-1" aria-controls="pane-look">Look<span id="navLookBadge" class="badge hidden"></span></button>
     <button role="tab" id="tabHa" data-tab="ha" aria-selected="false" tabindex="-1" aria-controls="pane-ha">Home Assistant</button>
-    <button role="tab" id="tabDevice" data-tab="device" aria-selected="false" tabindex="-1" aria-controls="pane-device">Device</button>
+    <button role="tab" id="tabDevice" data-tab="device" aria-selected="false" tabindex="-1" aria-controls="pane-device">Device<span id="navDevBadge" class="badge hidden"></span></button>
   </nav>
 </div></header>
 <main>
@@ -374,6 +374,19 @@ input[type=range].wide{width:100%}
 <details class="help"><summary>Where to get the file</summary>
     <p class="small mut">Download <code>fancy2wled-atoms3-VERSION.bin</code> from the project's Releases page (not the one ending in <code>-install.bin</code>, which is for a new board over USB). Settings are kept. The WLEDs are handed back while it installs and the board restarts by itself; if the new firmware does not start properly the board returns to the old one.</p>
 </details>
+  </div>
+  <div id="relBox" class="hidden">
+    <h3>From the internet</h3>
+    <p class="small" id="relState"></p>
+    <div class="row"><button id="relCheck" class="sec">Check for updates</button></div>
+    <div class="row"><label for="relAuto">Check by itself every 12 hours</label><input id="relAuto" type="checkbox" style="flex:0 0 auto"></div>
+    <p class="small mut hidden" id="relNeed">Allow firmware updates over Wi-Fi (above) to install it from here.</p>
+    <div id="relForm" class="hidden">
+      <div class="row"><label for="relPw">Update password</label><input id="relPw" type="password" autocomplete="current-password"></div>
+      <div class="row"><button id="relInstall">Update</button></div>
+    </div>
+    <progress id="relBar" class="hidden" max="100" value="0" style="width:100%"></progress>
+    <p class="small mut">Asks GitHub for the project's newest release. Nothing is fetched unless you press the button or tick the box, and only a release signed by the project is installed.</p>
   </div>
   <div id="otaMsg" class="small"></div>
 </div>
@@ -958,7 +971,45 @@ input[type=range].wide{width:100%}
       show('otaSet',!o.passSet);show('otaChange',!!o.passSet);show('otaNeed',!o.passSet);
       $('otaOn').disabled=!o.passSet;$('otaOn').checked=!!o.enabled;show('otaUp',!!o.enabled);show('otaRolled',!!o.rolledBack);show('otaPending',o.imageState==='pending');
     }catch(e){}
+    refreshRel();
   }
+
+  /* ---------------------------------------------------- updates from the project's releases */
+  var relTimer=null,relInstalling=false;
+  function ago(s){return s<90?'just now':s<5400?Math.round(s/60)+' minutes ago':Math.round(s/3600)+' hours ago';}
+  async function refreshRel(){
+    clearTimeout(relTimer);
+    var u;
+    try{u=await j('/api/update');}catch(e){if(relInstalling){relInstalling=false;otaWaitBack();}return;}
+    show('relBox',!!u.supported);
+    if(!u.supported)return;
+    var busy=u.state!=='idle',pct=u.size?Math.round(100*u.done/u.size):0;
+    var badge=$('navDevBadge');badge.textContent=u.available?'1':'';badge.className='badge'+(u.available?'':' hidden');
+    $('relAuto').checked=!!u.auto;$('relCheck').disabled=busy;
+    var text=u.state==='checking'?'Checking...':u.state==='installing'?'Downloading and installing '+u.available+'... '+pct+'%':u.state==='restarting'?'Installed. The board is restarting...':u.available?'Version '+u.available+' is available (running '+u.current+').':u.checkedAgoS==null?'Not checked yet.':'Up to date ('+u.current+'), checked '+ago(u.checkedAgoS)+'.';
+    $('relState').innerHTML=u.error?'<span class="err">'+esc(u.error)+'</span>':esc(text);
+    show('relNeed',!!u.available&&!$('otaOn').checked);
+    show('relForm',!!u.available&&$('otaOn').checked);
+    $('relInstall').textContent='Update to '+u.available;$('relInstall').disabled=busy;
+    show('relBar',u.state==='installing');$('relBar').value=pct;
+    if(u.state==='restarting'&&relInstalling){relInstalling=false;otaWaitBack();return;}
+    if(u.state==='installing')relInstalling=true;else if(u.state==='idle')relInstalling=false;
+    if(busy)relTimer=setTimeout(refreshRel,1000);
+  }
+  $('relCheck').onclick=async function(){
+    try{await j('/api/update/check',{});otaMsg('');}catch(e){otaErr(e.message);}
+    refreshRel();
+  };
+  $('relAuto').onchange=async function(){
+    try{await j('/api/config',{ota:{autoCheck:$('relAuto').checked}});}catch(e){otaErr(e.message);}
+    refreshRel();
+  };
+  $('relInstall').onclick=async function(){
+    var pw=$('relPw').value;
+    if(!pw){otaErr('Enter the update password.');return;}
+    try{await j('/api/update/install',{password:pw});relInstalling=true;$('relPw').value='';otaMsg('');}catch(e){otaErr(e.message);}
+    refreshRel();
+  };
   function pwProblem(a,b){return (a.length<8||a.length>64)?'The update password must be 8 to 64 characters.':(a!==b?'The two passwords are not the same.':'');}
   $('otaSetBtn').onclick=async function(){
     var p=pwProblem($('otaNew').value,$('otaNew2').value);if(p){otaErr(p);return;}
@@ -1349,7 +1400,7 @@ input[type=range].wide{width:100%}
     $('mapLiveOn').checked=liveOn;
     $('mapLiveOn').onchange=function(){liveOn=$('mapLiveOn').checked;live=null;try{localStorage.setItem('fwbLive',liveOn?'1':'0');}catch(e){}drawMap();};
     /* the status every 2.5 s, but not while the tab is hidden (a forgotten tab kept one of the board's two web connections busy for good); at once when it is shown again */
-    await load();setInterval(function(){if(!document.hidden)status();},2500);liveTick();
+    await load();setInterval(function(){if(!document.hidden)status();},2500);liveTick();setInterval(function(){if(!document.hidden)refreshRel();},60000);
     document.addEventListener('visibilitychange',function(){if(!document.hidden)status();});
   })();
 })();

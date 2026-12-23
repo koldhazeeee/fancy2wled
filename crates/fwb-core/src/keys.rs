@@ -56,6 +56,7 @@ pub const GLOBAL: &[(&str, Kind)] = &[
     ("mqAmb", Kind::I32),
     ("otaOn", Kind::Bool),
     ("otaPass", Kind::Text),
+    ("updAuto", Kind::Bool),
     ("pgPass", Kind::Text),
     ("kOut", Kind::I32),
     ("fps", Kind::I32),

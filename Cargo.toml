@@ -3,10 +3,10 @@
 resolver = "3"
 members = ["crates/*"]
 # the ESP32-S3 binary needs Espressif's Xtensa toolchain and its own target settings, so it is built on its own
-exclude = ["firmware"]
+exclude = ["firmware", "release-tool"]
 
 [workspace.package]
-version = "0.6.0"
+version = "0.7.0-dev"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"

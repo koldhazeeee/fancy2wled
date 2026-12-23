@@ -489,6 +489,9 @@ fn apply_update_settings(s: &mut Settings, ota: &Value, guard: Option<&mut Guard
         }
         s.update_on = on;
     }
+    if let Some(v) = field(ota, "autoCheck") {
+        s.update_auto = as_bool(v);
+    }
     Ok(())
 }
 

@@ -12,10 +12,11 @@ use serde_json::{Value, json};
 use crate::assets::{self, Asset};
 use crate::json::{as_i32, from_network, number};
 use crate::net::Network;
+use crate::online::Online;
 use crate::relay::{FinderTarget, MarkBlock, Relay, zones_json};
 use crate::state::App;
 use crate::store::Store;
-use crate::update::Firmware;
+use crate::update::{Firmware, confirmed};
 use crate::{govee, num, wled};
 
 /// Largest JSON request body that is read.
@@ -256,6 +257,8 @@ pub struct Server<'a, S: Store> {
     pub network: &'a dyn Network,
     /// The firmware slots.
     pub firmware: &'a dyn Firmware,
+    /// Updating from the internet.
+    pub online: &'a Online,
     /// The board.
     pub device: &'a Device,
 }
@@ -686,6 +689,7 @@ impl<S: Store> Server<'_, S> {
                 Ok(response)
             }
             "/api/ota" => Ok(ok(self.update_info())),
+            "/api/update" => Ok(ok(self.online_report(request.now_ms))),
             "/api/wifi/scan" => Ok(ok(self.wifi_networks())),
             "/api/wled/discover" => Ok(ok(self.wled_discover())),
             "/api/wled/info" => self.wled_info(request),
@@ -810,6 +814,57 @@ impl<S: Store> Server<'_, S> {
         })
     }
 
+    fn online_report(&self, now_ms: u64) -> Value {
+        let auto = self.app.live().update_auto;
+        self.online.report(&self.device.version, auto, now_ms)
+    }
+
+    /// Why there is no updating from the internet here.
+    fn no_internet(&self) -> Option<Response> {
+        if !self.online.supported() {
+            return Some(error(
+                400,
+                "This build has no release key, so it cannot update from the internet.",
+            ));
+        }
+        self.device.access_point.then(|| {
+            error(
+                400,
+                "The board is not on your network, so it cannot reach the internet.",
+            )
+        })
+    }
+
+    fn check_online(&mut self, now_ms: u64) -> Response {
+        if let Some(refused) = self.no_internet() {
+            return refused;
+        }
+        self.online.ask_check();
+        ok(self.online_report(now_ms))
+    }
+
+    /// Installing from the internet asks for what an upload asks for: updates switched on, and their password.
+    fn install_online(&mut self, doc: &Value, now_ms: u64) -> Response {
+        if let Some(refused) = self.no_internet() {
+            return refused;
+        }
+        let Some(release) = self.online.found() else {
+            return error(400, "Check for updates first.");
+        };
+        if self.online.busy() {
+            return error(409, "An update or a check is already running.");
+        }
+        let password = doc.get("password").and_then(Value::as_str).filter(|p| !p.is_empty());
+        let allowed = self
+            .check_update(password, release.size, now_ms)
+            .and_then(|()| confirmed(&self.firmware.slot(), self.device.uptime_s));
+        if let Err((status, message)) = allowed {
+            return Response::new(status, Body::Json(json!({ "error": message })));
+        }
+        self.online.ask_install();
+        ok(self.online_report(now_ms))
+    }
+
     fn settings_post(&mut self, request: &Request<'_>) -> Option<Result<Response, Response>> {
         let now = request.now_ms;
         let answer = match request.path {
@@ -825,6 +880,8 @@ impl<S: Store> Server<'_, S> {
                 };
                 self.config_or(outcome)
             }),
+            "/api/update/check" => self.protected(request).map(|_| self.check_online(now)),
+            "/api/update/install" => self.protected(request).map(|doc| self.install_online(&doc, now)),
             "/api/export" => self
                 .protected(request)
                 .map(|doc| ok(self.app.export(flag(&doc, "secrets")))),

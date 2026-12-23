@@ -85,6 +85,9 @@ const WRITTEN: &[(&str, bool, &str)] = &[
     ("whiteMin", true, "Bool"),
 ];
 
+/// Keys added since: the C++ firmware ignores them.
+const ADDED: &[(&str, bool, &str)] = &[("updAuto", false, "Bool")];
+
 #[test]
 fn every_key_and_type_matches() {
     let name = |kind: Kind| match kind {
@@ -101,13 +104,14 @@ fn every_key_and_type_matches() {
         .collect();
     let written: BTreeSet<(String, bool, &str)> = WRITTEN
         .iter()
+        .chain(ADDED)
         .map(|&(key, per_target, kind)| (key.to_owned(), per_target, kind))
         .collect();
     let missing: Vec<_> = written.difference(&listed).collect();
     let extra: Vec<_> = listed.difference(&written).collect();
     assert!(
         missing.is_empty() && extra.is_empty(),
-        "not listed: {missing:?}\nnot written by C++: {extra:?}"
+        "not listed: {missing:?}\nneither written by C++ nor added since: {extra:?}"
     );
     assert_eq!(listed.len(), GLOBAL.len() + TARGET.len(), "a key is listed twice");
 }

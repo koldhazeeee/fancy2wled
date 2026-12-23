@@ -9,6 +9,7 @@
 //! lights back and starts the relay afresh with the saved settings.
 
 mod firmware;
+mod internet;
 mod mqtt;
 mod net;
 mod relay;
@@ -22,6 +23,7 @@ use std::time::{Duration, Instant};
 
 use fwb_app::api::{self, After, Device, Method, Request, Response, Server, Source};
 use fwb_app::ha::{Around, BoardStats, HomeAssistant};
+use fwb_app::online::{Around as OnlineAround, Online};
 use fwb_app::relay::Relay;
 use fwb_app::state::App;
 use fwb_app::store::MemoryStore;
@@ -45,6 +47,7 @@ struct Host {
     /// A restart: the Home Assistant connection starts over.
     restarted: AtomicBool,
     store_file: Option<PathBuf>,
+    online: Online,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -81,6 +84,7 @@ impl Host {
         app.reload();
         *self.running.lock() = Relay::new(app.relay_config());
         self.running.hand_back();
+        self.online.restarted();
         *lock(&self.started) = (Instant::now(), true);
         self.restarted.store(true, Ordering::SeqCst);
         Ok(())
@@ -91,6 +95,27 @@ impl Host {
             std::fs::write(path, serde_json::to_vec_pretty(&app.store().to_json())?)?;
         }
         Ok(())
+    }
+
+    /// Checks for and installs releases, away from the web server and the relay.
+    fn update_online(&self) {
+        loop {
+            let auto = lock(&self.app).live().update_auto;
+            let around = OnlineAround {
+                internet: &internet::Web,
+                firmware: &firmware::Discard,
+                relay: &self.running.relay,
+                version: env!("CARGO_PKG_VERSION"),
+                auto,
+                now_ms: self.running.millis(),
+            };
+            if self.online.work(&around)
+                && let Err(error) = self.restart(&mut lock(&self.app))
+            {
+                eprintln!("update: {error}");
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
     }
 
     /// Home Assistant, away from the relay loop.
@@ -223,6 +248,7 @@ fn answer(host: &Host, head: &Head, reader: &mut BufReader<&TcpStream>) -> Res<R
         relay: &host.running.relay,
         network: &host.running.network,
         firmware: &firmware::Discard,
+        online: &host.online,
         device: &device,
     };
     let source = Source {
@@ -311,13 +337,26 @@ fn run() -> Res<()> {
     let mut port = 8080_u16;
     let mut store_file = None;
     let mut address = Ipv4Addr::LOCALHOST;
+    let mut releases = fwb_app::release::RELEASES.to_owned();
+    let mut key = fwb_app::release::built_in_key();
     let mut words = std::env::args().skip(1);
     while let Some(word) = words.next() {
         match word.as_str() {
             "--port" => port = words.next().ok_or("--port needs a number")?.parse()?,
             "--store" => store_file = Some(PathBuf::from(words.next().ok_or("--store needs a file")?)),
             "--address" => address = words.next().ok_or("--address needs an IPv4 address")?.parse()?,
-            _ => return Err("usage: fwb-host [--port 8080] [--store settings.json] [--address 127.0.0.1]".into()),
+            "--releases" => releases = words.next().ok_or("--releases needs an address")?,
+            "--release-key" => {
+                let file = words.next().ok_or("--release-key needs a file")?;
+                key = fwb_app::release::key(&std::fs::read_to_string(file)?);
+            }
+            _ => {
+                return Err(
+                    "usage: fwb-host [--port 8080] [--store settings.json] [--address 127.0.0.1] [--releases URL] \
+                     [--release-key FILE]"
+                        .into(),
+                );
+            }
         }
     }
     let app = App::new(load(store_file.as_deref())?);
@@ -331,7 +370,10 @@ fn run() -> Res<()> {
         broker: Mutex::default(),
         restarted: AtomicBool::new(false),
         store_file,
+        online: Online::new(key, releases),
     });
+    let updater = Arc::clone(&host);
+    std::thread::spawn(move || updater.update_online());
     let assistant = Arc::clone(&host);
     std::thread::spawn(move || assistant.home_assistant());
     eprintln!("fwb-host on http://{address}:{port}/");

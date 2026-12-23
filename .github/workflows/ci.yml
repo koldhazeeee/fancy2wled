@@ -45,6 +45,12 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      # the signing tool is its own project (release-tool/Cargo.toml says why)
+      - name: The release signing tool
+        run: |
+          cargo fmt --manifest-path release-tool/Cargo.toml --check
+          cargo clippy --manifest-path release-tool/Cargo.toml --all-targets --locked -- -D warnings
+          cargo test --manifest-path release-tool/Cargo.toml --locked
       # the same black-box test as on a board, against the relay running on this computer (38 of the 42 features; the
       # others need hands or a board, see docs/rust-port/FEATURES.md)
       - name: End-to-end test against the PC server

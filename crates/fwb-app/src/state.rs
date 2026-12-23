@@ -194,6 +194,7 @@ impl<S: Store> App<S> {
         // the password was checked once above; this copy only takes the same change
         apply::apply(&mut live, request, source, &leds, None)?;
         live.update_on = saved.update_on;
+        live.update_auto = saved.update_auto;
         live.update_password.clone_from(&saved.update_password);
         let dropped = saved.targets.len()..self.saved.targets.len();
         self.saved = saved;

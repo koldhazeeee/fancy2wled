@@ -37,3 +37,6 @@ CONFIG_LWIP_TCPIP_CORE_LOCKING=y
 CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y
 # most code runs from flash: twice the instruction cache (costs 16 KB of memory)
 CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
+# updates from the project's releases: the usual certificate authorities, and TLS buffers only while they are needed
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y

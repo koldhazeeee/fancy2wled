@@ -151,6 +151,30 @@ fn other_reads(context: &mut Context) -> Res<()> {
             .report
             .check(39, &format!("update info has {key}"), ota.get(key).is_some(), "missing");
     }
+    // nothing is asked of the internet here: that needs a real release
+    let releases = context.board.get_json("/api/update")?;
+    for key in [
+        "supported",
+        "auto",
+        "current",
+        "available",
+        "state",
+        "checkedAgoS",
+        "error",
+    ] {
+        context.report.check(
+            39,
+            &format!("release info has {key}"),
+            releases.get(key).is_some(),
+            &releases,
+        );
+    }
+    context.report.check(
+        39,
+        "no regular check unless asked for",
+        releases["auto"] == false && releases["state"] == "idle",
+        &releases,
+    );
     let scan = context.board.get_json("/api/wifi/scan")?;
     context
         .report

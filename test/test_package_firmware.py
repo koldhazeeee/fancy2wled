@@ -1,6 +1,7 @@
 """The release files' checks (tools/package_firmware.py), on made-up images: python test/test_package_firmware.py"""
 import contextlib
 import io
+import json
 import os
 import struct
 import sys
@@ -61,6 +62,11 @@ def main():
     dirty[pf.SETTINGS_AT] = 0
     check("settings not blank", pf.install_problems(dirty, app(), rows), "blank")
     check("another app inside", pf.install_problems(install(app(), rows), app(mark=False), rows), "differs")
+
+    told = json.loads(pf.description("1.2.3", b"abc"))
+    assert told == {"product": "fancy2wled-atoms3", "version": "1.2.3", "size": 3,
+                    "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}, told
+    print("ok the description of a release")
 
     good, errors = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(good), contextlib.redirect_stderr(errors):

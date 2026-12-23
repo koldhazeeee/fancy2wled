@@ -276,6 +276,10 @@ pub struct Mqtt {
 
 /// Everything that is stored.
 #[derive(Clone, Debug, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent switches, each a setting of its own"
+)]
 pub struct Settings {
     /// One to four targets.
     pub targets: Vec<Target>,
@@ -293,6 +297,8 @@ pub struct Settings {
     pub update_on: bool,
     /// Their password.
     pub update_password: String,
+    /// Look for a new release on the internet now and then. Off unless asked for.
+    pub update_auto: bool,
     /// The setup page's password.
     pub page_password: String,
     /// Only accept the box from this address.
@@ -492,6 +498,7 @@ pub fn load(store: &dyn Store) -> Settings {
         // never on without a password
         update_on: read.switch("otaOn", false) && !update_password.is_empty(),
         update_password,
+        update_auto: read.switch("updAuto", false),
         page_password: read.text("pgPass", ""),
         box_host: read.text("boxHost", ""),
         box_mirror: read.switch("boxMir", false),
@@ -589,6 +596,7 @@ pub fn save(store: &mut dyn Store, s: &Settings) -> Result<(), String> {
         ("mqAmb", I32(m.ambient)),
         ("otaOn", Bool(s.update_on)),
         ("otaPass", Text(s.update_password.clone())),
+        ("updAuto", Bool(s.update_auto)),
         ("pgPass", Text(s.page_password.clone())),
         ("kOut", I32(l.smooth_out)),
         ("fps", I32(l.fps)),
